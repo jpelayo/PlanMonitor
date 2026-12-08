@@ -17,9 +17,29 @@ struct ServicePaceTests {
 
     // MARK: pace
 
-    @Test func paceIsAbsentWhileTheMarkerIsUnderFivePercent() {
-        #expect(ServicePace.pace(used: 3, expectedFraction: 0.049) == nil)
-        #expect(ServicePace.pace(used: 3, expectedFraction: 0.05) != nil)
+    /// User rule 2026-12-08: past the white line is over-used, however early. The case that hid it:
+    /// MiniMax's weekly window 6 hours after reset, 8% used.
+    @Test func paceIsGivenFromTheFirstMinute() {
+        let sixHours = 6.0 / 168
+        let pace = ServicePace.pace(used: 8, expectedFraction: sixHours)
+        #expect(pace != nil && pace! > 2)
+        #expect(ServicePace.isOver(used: 8, expectedFraction: sixHours))
+        #expect(ServicePace.pace(used: 3, expectedFraction: 0.049) != nil)
+        #expect(ServicePace.pace(used: 1, expectedFraction: 0) == ServicePace.paceCap)
+        #expect(ServicePace.pace(used: 0, expectedFraction: 0) == nil)
+        #expect(!ServicePace.isOver(used: 0, expectedFraction: 0))
+        #expect(!ServicePace.isOver(used: 50, expectedFraction: 0.5))
+        #expect(!ServicePace.isOver(used: 40, expectedFraction: nil))
+    }
+
+    @Test func anOverUsedWindowIsListedAndRanksBelowOnPaceOnes() {
+        let early = ServiceWindow(id: "7d", used: 8, resetsAt: now.addingTimeInterval(162 * 3600), duration: week, marker: true)
+        let availability = ServicePace.availability([early], now: now)!
+        #expect(availability.over == ["7d"])
+        #expect(availability.slack < 0)
+        let minimax = report("minimax", windows: [early])
+        let claude = report("claude", windows: [weekly(used: 30, elapsedDays: 3.5)])
+        #expect(ServicePace.rank([minimax, claude], now: now).map(\.id) == ["claude", "minimax"])
     }
 
     @Test func paceIsZeroWithNothingUsedAndOneOnTheLine() {
@@ -32,10 +52,9 @@ struct ServicePaceTests {
         #expect(ServicePace.pace(used: 120, expectedFraction: 0.25) == 4)
     }
 
-    /// With the 5% guard the worst case is 100 ÷ 5 = 20, under the defensive 99.99 cap.
     @Test func paceNeverExceedsTheCap() {
         #expect(ServicePace.pace(used: 100, expectedFraction: 0.05) == 20)
-        #expect(ServicePace.pace(used: 100, expectedFraction: 0.05)! <= ServicePace.paceCap)
+        #expect(ServicePace.pace(used: 100, expectedFraction: 0.0001) == ServicePace.paceCap)
     }
 
     @Test func noMarkerMeansNoExpectedAndNoPace() {
@@ -104,7 +123,7 @@ struct ServicePaceTests {
     // MARK: rank
 
     func report(_ id: String, windows: [ServiceWindow], paid: Bool = false, money: [ServiceMoney] = []) -> ServiceProviderReport {
-        ServiceProviderReport(id: id, state: .connected, windows: windows, money: money, paid: paid)
+        ServiceProviderReport(id: id, state: .connected, windows: windows, money: money, billing: paid ? .payg : .sub)
     }
 
     @Test func aProviderWithNothingLeftSortsLast() {

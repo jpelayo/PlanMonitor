@@ -70,6 +70,20 @@ struct ServiceRouterTests {
         #expect(body(response)?["rank"] != nil)
     }
 
+    @Test func statusSplitsByBillingAndKeepsTheWhole() async {
+        let sub = body(await router(.rpc).respond(to: request("GET", "/v1/status/sub")))
+        #expect(sub?["billing"] == .string("sub_based"))
+        #expect(sub?["providers"]?["claude"] != nil)
+        #expect(sub?["paid"] == nil)
+        let payg = body(await router(.rpc).respond(to: request("GET", "/v1/status/payg")))
+        #expect(payg?["billing"] == .string("payg_based"))
+        #expect(payg?["providers"] == .emptyObject)
+        #expect(payg?["rank"] == nil)
+        let whole = body(await router(.rpc).respond(to: request("GET", "/v1/status")))
+        #expect(whole?["rank"] != nil && whole?["paid"] != nil)
+        #expect(ProviderID(rawValue: "sub") == nil && ProviderID(rawValue: "payg") == nil)
+    }
+
     @Test func oneProviderDisabledAndUnknownAreTold() async {
         let one = await router(.rpc).respond(to: request("GET", "/v1/status/claude"))
         #expect(one.status == 200)
@@ -129,7 +143,25 @@ struct ServiceRouterTests {
     @Test func toolsAreListed() async {
         let tools = body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))?["result"]?["tools"]
         guard case .array(let list) = tools else { Issue.record("no tools"); return }
-        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "list_providers"])
+        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_sub_usage", "get_payg_usage", "list_providers"])
+        #expect(list[0]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allCases.map { ServiceJSON.string($0.rawValue) }))
+        #expect(list[2]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.sub).map(ServiceJSON.string)))
+        #expect(list[3]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.payg).map(ServiceJSON.string)))
+    }
+
+    @Test func getUsageIsTheWholeAndGetPaceTheSplit() async {
+        let all = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{}}}"#))
+        #expect(all?["rank"] != nil && all?["paid"] != nil)
+        #expect(all?["providers"]?["claude"]?["billing"] == .string("sub_based"))
+        let one = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{"provider":"claude"}}}"#))
+        #expect(one?["providers"]?["claude"] != nil)
+
+        // The dataset's Claude weekly window: 40% used, half the week gone → under.
+        let pace = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_pace","arguments":{}}}"#))
+        #expect(pace?["over"] == .array([]))
+        #expect(pace?["under"]?.encoded.hasPrefix(#"[["claude","7d",40,50,0.8"#) == true)
+        let http = body(await router(.rpc).respond(to: request("GET", "/v1/status/pace")))
+        #expect(http?["under"] == pace?["under"])
     }
 
     func toolText(_ response: ServiceHTTPResponse) -> ServiceJSON? {
@@ -138,22 +170,39 @@ struct ServiceRouterTests {
         return ServiceJSON.parse(Data(text.utf8))
     }
 
-    @Test func getUsageAnswersAllOrOne() async {
-        let all = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{}}}"#))
+    @Test func subUsageAnswersAllOrOne() async {
+        let all = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{}}}"#))
         #expect(all?["rank"] != nil)
+        #expect(all?["billing"] == .string("sub_based"))
 
-        let one = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{"provider":"claude"}}}"#))
+        let one = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{"provider":"claude"}}}"#))
         #expect(one?["providers"]?["claude"] != nil)
 
-        let disabledResponse = await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{"provider":"grok"}}}"#)
+        let disabledResponse = await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{"provider":"grok"}}}"#)
         #expect(body(disabledResponse)?["result"]?["isError"] == .bool(true))
         #expect(toolText(disabledResponse)?["error"] == .string("disabled"))
+    }
+
+    @Test func eachToolRefusesTheOtherKindsProviders() async {
+        let paygAsked = await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{"provider":"openrouter"}}}"#)
+        #expect(body(paygAsked)?["result"]?["isError"] == .bool(true))
+        #expect(toolText(paygAsked)?["error"] == .string("payg_based"))
+        let subAsked = await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_payg_usage","arguments":{"provider":"claude"}}}"#)
+        #expect(toolText(subAsked)?["error"] == .string("sub_based"))
+
+        let payg = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_payg_usage","arguments":{}}}"#))
+        #expect(payg?["billing"] == .string("payg_based"))
+        #expect(payg?["providers"]?["claude"] == nil)
+
+        let list = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_providers","arguments":{}}}"#))
+        #expect(list?["sub_based"]?["claude"] == .string("connected"))
+        #expect(list?["payg_based"] == .emptyObject)
     }
 
     @Test func badCallsGetJSONRPCErrors() async {
         #expect(body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"nope"}"#))?["error"]?["code"] == .int(-32601))
         #expect(body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}"#))?["error"]?["code"] == .int(-32602))
-        #expect(body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{"provider":7}}}"#))?["error"]?["code"] == .int(-32602))
+        #expect(body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{"provider":7}}}"#))?["error"]?["code"] == .int(-32602))
         #expect(body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nope"}}"#))?["error"]?["code"] == .int(-32602))
         let garbage = await mcp("{not json")
         #expect(garbage.status == 400)

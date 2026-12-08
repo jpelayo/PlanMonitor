@@ -63,6 +63,7 @@ struct ServiceSnapshotTests {
         #expect(json["stale"] == nil)
         #expect(json["error"] == nil)
         #expect(json["paid"] == nil)
+        #expect(json["billing"] == .string("sub_based"))
         #expect(json["avail"]?["now"] == .int(58))
         #expect(json["avail"]?["bind"] == .string("5h"))
         #expect(json["money"] != nil)
@@ -70,14 +71,69 @@ struct ServiceSnapshotTests {
 
     @Test func allCarriesTheRankingWithItsKeys() {
         let paid = ServiceProviderReport(
-            id: "openrouter", state: .connected, money: [ServiceMoney(id: "credit", left: 42.5, currency: "USD")], paid: true
+            id: "openrouter", state: .connected, money: [ServiceMoney(id: "credit", left: 42.5, currency: "USD")]
         )
         let json = ServiceSnapshot.all([claudeLike(), paid], now: now)
         #expect(json["v"] == .int(1))
         #expect(json["rankKeys"] == .array(["id", "now", "slack", "pace", "free", "bind"].map(ServiceJSON.string)))
         #expect(json["rank"] == .array([.array([.string("claude"), .int(58), .int(20), .decimal(0.8, places: 2), .int(7200), .string("5h")])]))
         #expect(json["paid"]?.encoded == #"[["openrouter",42.5,"USD"]]"#)
-        #expect(json["providers"]?["openrouter"]?["paid"] == .bool(true))
+        #expect(json["providers"]?["openrouter"]?["billing"] == .string("payg_based"))
+    }
+
+    /// User rule 2026-12-08: the two tools never mix sub_based and payg_based providers. A sub's own
+    /// money (OpenCode's credit) stays in the sub output.
+    @Test func subAndPaygNeverMix() {
+        let router = ServiceProviderReport(
+            id: "openrouter", state: .connected, money: [ServiceMoney(id: "credit", left: 42.5, currency: "USD")]
+        )
+        let creditOnlySub = ServiceProviderReport(
+            id: "opencode", state: .connected, money: [ServiceMoney(id: "credit", left: 9, currency: "USD")]
+        )
+        let reports = [claudeLike(), router, creditOnlySub]
+
+        let sub = ServiceSnapshot.sub(reports, now: now)
+        #expect(sub["billing"] == .string("sub_based"))
+        #expect(sub["paid"] == nil)
+        #expect(sub["providers"]?["claude"] != nil)
+        #expect(sub["providers"]?["opencode"]?["money"] != nil)
+        #expect(sub["providers"]?["openrouter"] == nil)
+
+        let payg = ServiceSnapshot.payg(reports, now: now)
+        #expect(payg["billing"] == .string("payg_based"))
+        #expect(payg["rank"] == nil)
+        #expect(payg["paid"]?.encoded == #"[["openrouter",42.5,"USD"]]"#)
+        #expect(payg["providers"]?["claude"] == nil)
+        #expect(payg["providers"]?["opencode"] == nil)
+    }
+
+    /// `get_pace`: over first by how far past the line, under by most room; payg and unmarked windows never appear.
+    @Test func paceSplitsOverAndUnder() {
+        let week: TimeInterval = 7 * 86_400
+        func window(_ id: String, used: Double, hoursIn: Double, marker: Bool = true) -> ServiceWindow {
+            ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(week - hoursIn * 3600), duration: week, marker: marker)
+        }
+        let minimax = ServiceProviderReport(id: "minimax", state: .connected, windows: [window("7d", used: 8, hoursIn: 6)])
+        let grok = ServiceProviderReport(id: "grok", state: .connected, windows: [window("7d", used: 65, hoursIn: 84)])
+        let codex = ServiceProviderReport(id: "codex", state: .connected, windows: [
+            window("7d", used: 10, hoursIn: 84), window("x", used: 90, hoursIn: 1, marker: false),
+        ])
+        let router = ServiceProviderReport(id: "openrouter", state: .connected, money: [ServiceMoney(id: "credit", left: 5)])
+        let json = ServiceSnapshot.pace([minimax, grok, codex, router], now: now)
+        guard case .array(let over) = json["over"], case .array(let under) = json["under"] else { Issue.record("shape"); return }
+        #expect(over.count == 2)
+        #expect(over.first?.encoded.hasPrefix(#"["grok","7d",65,50,1.3"#) == true)
+        #expect(over.last?.encoded.hasPrefix(#"["minimax","7d",8,4,2.24"#) == true)
+        #expect(under.count == 1)
+        #expect(under.first?.encoded.hasPrefix(#"["codex","7d",10,50,0.2"#) == true)
+        #expect(json["paceKeys"] == .array(ServiceSnapshot.paceKeys.map(ServiceJSON.string)))
+        let windowJSON = ServiceSnapshot.window(minimax.windows[0], now: now)
+        #expect(windowJSON["over"] == .bool(true))
+    }
+
+    @Test func everyProviderHasOneFixedBilling() {
+        #expect(ProviderID.ids(.payg) == ["openrouter", "claudeapi"])
+        #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencode", "googleai", "minimax"])
     }
 
     @Test func rankRowsKeepTheirShapeWithNull() {

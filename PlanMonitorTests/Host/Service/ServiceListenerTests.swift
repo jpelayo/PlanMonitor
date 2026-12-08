@@ -84,7 +84,7 @@ struct ServiceListenerTests {
         let (listed, listData) = try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, version: version)
         #expect(listed == 200)
         #expect(ServiceJSON.parse(listData)?["result"]?["tools"] != nil)
-        let (called, callData) = try await post(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_usage","arguments":{}}}"#, version: version)
+        let (called, callData) = try await post(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_sub_usage","arguments":{}}}"#, version: version)
         #expect(called == 200)
         #expect(ServiceJSON.parse(callData)?["id"] == .int(3))
     }

@@ -110,6 +110,11 @@ nonisolated struct ServiceRouter: Sendable {
         guard request.path.hasPrefix(prefix + "/") else { return .error(404, "notFound") }
         let id = String(request.path.dropFirst(prefix.count + 1))
         let dataset = await data()
+        // The billing split, as the MCP tools (user choice 2026-12-08); `/v1/status` keeps everything.
+        // No provider id is `sub` or `payg`, so these never shadow one.
+        if id == "sub" { return .json(ServiceSnapshot.sub(dataset.reports, now: dataset.now)) }
+        if id == "payg" { return .json(ServiceSnapshot.payg(dataset.reports, now: dataset.now)) }
+        if id == "pace" { return .json(ServiceSnapshot.pace(dataset.reports, now: dataset.now)) }
         switch Self.lookup(id, in: dataset) {
         case .success(let report): return .json(ServiceSnapshot.one(report, now: dataset.now))
         case .failure(let code): return .error(404, code.rawValue)

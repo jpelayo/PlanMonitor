@@ -45,7 +45,6 @@ extension OpenRouterBudgetViewModel {
             stale: ServiceExportSupport.isStale(lastUpdated: lastUpdated, pollingIntervalMinutes: pollingIntervalMinutes, isDemo: isDemoMode),
             error: ServiceExportSupport.errorCode(errorMessage),
             money: money,
-            paid: true,
             sessionSeconds: ServiceExportSupport.sessionSeconds(sessionPreferences, sessionTracker)
         )
     }

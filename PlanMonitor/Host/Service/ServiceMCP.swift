@@ -65,39 +65,76 @@ nonisolated struct ServiceMCP: Sendable {
     /// Read by the model once per session: what the numbers mean, so it can route without guessing.
     static let instructions = """
     PlanMonitor reports AI-provider quota and money left, read from the user's own accounts. \
+    Every provider is either sub_based (a subscription with quota windows; it may also show credit or extra usage, \
+    but it stays sub_based) or payg_based (pay-as-you-go money only). \
+    get_sub_usage returns sub_based providers only, get_payg_usage payg_based ones only; get_usage returns both in one call, \
+    each provider tagged 'billing' (rank covers sub_based, paid covers payg_based). \
+    get_pace returns only over-use and under-use: every sub_based window with a pace line, split into over and under. \
+    A window whose used is above its expected (the white pace line) is OVER-USED, however early in the window: \
+    it is being used faster than it refills ('over': true; avail.over lists such windows). Below the line is under-used (room to spare). \
     Units: % of quota (used/left, integers), money (major units, 'cur'), Unix seconds. \
     Per window: ttr = seconds to reset; rate = %/hour that can still be spent and land at 100% at reset; \
     expected = % of the window elapsed (where steady use would be); pace = used/expected \
     (1.00 on pace, <1 room, >1 runs out early; pace×100 = % used at reset at this rate); out = seconds to 100% when pace>1. \
     Per provider avail: now = % usable now (tightest window, 'bind'), free = seconds until it resets, slack = % projected unused at reset (negative = runs out early). \
-    Top level rank (keys in rankKeys) orders quota providers best-first; paid lists pay-as-you-go balances. \
-    Pick rank[0]; if its now is too low take the next; if all are 0 wait 'free' or use paid. \
+    get_sub_usage's rank (keys in rankKeys) orders sub_based providers best-first; get_payg_usage's paid (keys in paidKeys) lists balances richest-first. \
+    Pick rank[0]; if its now is too low take the next; if all are 0 wait 'free' or use a payg_based provider. \
     Figures are as fresh as each provider's 'updated'; projections assume steady use.
     """
 
     // MARK: tools
 
-    static let providerIDs = ProviderID.allCases.map(\.rawValue)
+    static func usageTool(_ name: String, _ billing: ServiceBilling, _ description: String) -> ServiceJSON {
+        .object([
+            ("name", .string(name)),
+            ("description", .string(description)),
+            ("inputSchema", .object([
+                ("type", .string("object")),
+                ("properties", .object([
+                    ("provider", .object([
+                        ("type", .string("string")),
+                        ("enum", .array(ProviderID.ids(billing).map(ServiceJSON.string))),
+                    ])),
+                ])),
+                ("additionalProperties", .bool(false)),
+            ])),
+        ])
+    }
+
+    static func noArguments(_ name: String, _ description: String) -> ServiceJSON {
+        .object([
+            ("name", .string(name)),
+            ("description", .string(description)),
+            ("inputSchema", .object([
+                ("type", .string("object")),
+                ("properties", .emptyObject),
+                ("additionalProperties", .bool(false)),
+            ])),
+        ])
+    }
 
     static var toolList: ServiceJSON {
         .object([("tools", .array([
             .object([
                 ("name", .string("get_usage")),
-                ("description", .string("Quota windows, money, availability and the cross-provider ranking, as compact JSON. Optional 'provider' limits it to one.")),
+                ("description", .string("Every enabled provider in one call (sub_based and payg_based, each tagged 'billing'): quota windows, money, availability, the sub_based ranking and the payg_based balances. Compact JSON. Optional 'provider' limits it to one.")),
                 ("inputSchema", .object([
                     ("type", .string("object")),
                     ("properties", .object([
                         ("provider", .object([
                             ("type", .string("string")),
-                            ("enum", .array(providerIDs.map(ServiceJSON.string))),
+                            ("enum", .array(ProviderID.allCases.map { ServiceJSON.string($0.rawValue) })),
                         ])),
                     ])),
                     ("additionalProperties", .bool(false)),
                 ])),
             ]),
+            noArguments("get_pace", "Over-use and under-use only: every sub_based window with a pace line, split into 'over' (used above the line: being used faster than it refills, worst first) and 'under' (below it: room to spare, most first). Rows follow paceKeys."),
+            usageTool("get_sub_usage", .sub, "Subscription (sub_based) providers only: quota windows, availability, the ranking across them, and any credit or extra usage their plan shows. Compact JSON. Optional 'provider' limits it to one."),
+            usageTool("get_payg_usage", .payg, "Pay-as-you-go (payg_based) providers only: balances, spend and budgets. Compact JSON. Optional 'provider' limits it to one."),
             .object([
                 ("name", .string("list_providers")),
-                ("description", .string("Enabled providers and their connection state.")),
+                ("description", .string("Enabled providers and their connection state, grouped as sub_based and payg_based.")),
                 ("inputSchema", .object([
                     ("type", .string("object")),
                     ("properties", .emptyObject),
@@ -118,27 +155,51 @@ nonisolated struct ServiceMCP: Sendable {
 
         switch name {
         case "get_usage":
+            return await usage(id: id, arguments: arguments, billing: nil)
+        case "get_pace":
             let dataset = await data()
-            guard let provider = arguments?["provider"] else {
-                return Self.result(id: id, Self.toolText(ServiceSnapshot.all(dataset.reports, now: dataset.now)))
-            }
-            guard let providerID = provider.stringValue else {
-                return Self.error(id: id, code: -32602, message: "'provider' must be a string")
-            }
-            switch ServiceRouter.lookup(providerID, in: dataset) {
-            case .success(let report):
-                return Self.result(id: id, Self.toolText(ServiceSnapshot.one(report, now: dataset.now)))
-            case .failure(let code):
-                return Self.result(id: id, Self.toolText(ServiceSnapshot.error(code.rawValue), isError: true))
-            }
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.pace(dataset.reports, now: dataset.now)))
+        case "get_sub_usage":
+            return await usage(id: id, arguments: arguments, billing: .sub)
+        case "get_payg_usage":
+            return await usage(id: id, arguments: arguments, billing: .payg)
         case "list_providers":
             let dataset = await data()
-            let list = ServiceJSON.object(dataset.reports.map {
-                ServiceJSON.Member(key: $0.id, value: .string($0.state.rawValue))
-            })
-            return Self.result(id: id, Self.toolText(.object([("providers", list)])))
+            let groups = ServiceBilling.allCases.map { billing in
+                ServiceJSON.Member(key: billing.rawValue, value: .object(dataset.reports.filter { $0.billing == billing }.map {
+                    ServiceJSON.Member(key: $0.id, value: .string($0.state.rawValue))
+                }))
+            }
+            return Self.result(id: id, Self.toolText(.object(groups)))
         default:
             return Self.error(id: id, code: -32602, message: "Unknown tool")
+        }
+    }
+
+    /// One billing kind's figures, or both (`nil`, `get_usage`); a provider of the other kind is
+    /// refused with its billing, which names its tool.
+    private func usage(id: ServiceJSON, arguments: ServiceJSON?, billing: ServiceBilling?) async -> ServiceJSON {
+        let dataset = await data()
+        guard let provider = arguments?["provider"] else {
+            let json: ServiceJSON
+            switch billing {
+            case .sub: json = ServiceSnapshot.sub(dataset.reports, now: dataset.now)
+            case .payg: json = ServiceSnapshot.payg(dataset.reports, now: dataset.now)
+            case nil: json = ServiceSnapshot.all(dataset.reports, now: dataset.now)
+            }
+            return Self.result(id: id, Self.toolText(json))
+        }
+        guard let providerID = provider.stringValue else {
+            return Self.error(id: id, code: -32602, message: "'provider' must be a string")
+        }
+        if let billing, let other = ProviderID(rawValue: providerID)?.billing, other != billing {
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.error(other.rawValue), isError: true))
+        }
+        switch ServiceRouter.lookup(providerID, in: dataset) {
+        case .success(let report):
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.one(report, now: dataset.now)))
+        case .failure(let code):
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.error(code.rawValue), isError: true))
         }
     }
 

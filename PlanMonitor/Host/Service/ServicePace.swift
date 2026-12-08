@@ -9,8 +9,9 @@ import Foundation
 /// quota, money — plus time. A % of a 5-hour window and a % of a weekly one are different sizes,
 /// so they are never added: the estimator works on the **binding window**, the one that runs out first.
 nonisolated enum ServicePace {
-    /// `pace` is omitted below this `expected` %: early in a window the ratio swings wildly.
-    static let minimumExpected: Double = 5
+    /// Early in a window the ratio is large, and it is still right: a bar past the white line is
+    /// over-used however little of the window has gone (user rule 2026-12-08 — a 5% guard used to
+    /// hide MiniMax's weekly window 6 hours after its reset, read by an agent as "barely used").
     static let paceCap: Double = 99.99
 
     /// How far through the window we are, 0…1 — where the white marker sits.
@@ -27,14 +28,21 @@ nonisolated enum ServicePace {
         return elapsed(resetsAt: window.resetsAt, duration: window.duration, now: now)
     }
 
-    /// `used % ÷ expected %`: 1.00 on the line, below it room, above it ahead. `nil` while the
-    /// marker is under `minimumExpected` %. Exhausted windows give `100 / expected` (≥ 1), which
-    /// also says how early they ran out. Capped at 99.99.
+    /// `used % ÷ expected %`: 1.00 on the line, below it room, above it ahead. Given from the first
+    /// minute of a window; with the marker still at 0, any use is the cap and none is `nil`.
+    /// Exhausted windows give `100 / expected` (≥ 1), which also says how early they ran out. Capped at 99.99.
     static func pace(used: Double, expectedFraction: Double?) -> Double? {
         guard let expectedFraction else { return nil }
         let expected = expectedFraction * 100
-        guard expected >= minimumExpected else { return nil }
-        return min(min(max(used, 0), 100) / expected, paceCap)
+        let used = min(max(used, 0), 100)
+        guard expected > 0 else { return used > 0 ? paceCap : nil }
+        return min(used / expected, paceCap)
+    }
+
+    /// True when the bar is past the white line: the window is over-used.
+    static func isOver(used: Double, expectedFraction: Double?) -> Bool {
+        guard let expectedFraction else { return false }
+        return used > expectedFraction * 100
     }
 
     /// Whole seconds to reset; `nil` without a reset.
@@ -72,6 +80,8 @@ nonisolated enum ServicePace {
         var pace: Double?
         /// % projected to go unused at reset, `min(100 − pace × 100)`; windows without a pace count as `left`.
         var slack: Int
+        /// Ids of the windows past their white line.
+        var over: [String] = []
     }
 
     static func availability(_ windows: [ServiceWindow], now: Date) -> Availability? {
@@ -79,15 +89,18 @@ nonisolated enum ServicePace {
         var tightest: (left: Double, window: ServiceWindow)?
         var highestPace: Double?
         var slack = Double.infinity
+        var over: [String] = []
         for window in windows {
             let left = 100 - window.used
             if tightest == nil || left < tightest!.left
                 || (left == tightest!.left && sooner(window.resetsAt, than: tightest!.window.resetsAt)) {
                 tightest = (left, window)
             }
-            let pace = pace(used: window.used, expectedFraction: expectedFraction(window, now: now))
+            let expected = expectedFraction(window, now: now)
+            let pace = pace(used: window.used, expectedFraction: expected)
             if let pace { highestPace = max(highestPace ?? 0, pace) }
             slack = min(slack, pace.map { 100 - $0 * 100 } ?? left)
+            if isOver(used: window.used, expectedFraction: expected) { over.append(window.id) }
         }
         guard let tightest else { return nil }
         return Availability(
@@ -95,7 +108,8 @@ nonisolated enum ServicePace {
             bind: tightest.window.id,
             free: timeToReset(tightest.window.resetsAt, now: now),
             pace: highestPace,
-            slack: Int(slack.rounded())
+            slack: Int(max(slack, -paceCap * 100).rounded()),
+            over: over
         )
     }
 

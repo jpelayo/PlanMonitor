@@ -79,6 +79,27 @@ nonisolated enum ServiceStatus: String, Sendable {
     case outage
 }
 
+/// How a provider is paid for (user rule, 2026-12-08): every provider is exactly one, fixed by its id,
+/// and the MCP tools never mix the two. A subscription provider's money (extra usage, plan credits)
+/// stays with it; it does not make it pay-as-you-go.
+nonisolated enum ServiceBilling: String, Sendable, CaseIterable {
+    case sub = "sub_based"
+    case payg = "payg_based"
+}
+
+extension ProviderID {
+    nonisolated var billing: ServiceBilling {
+        switch self {
+        case .openrouter, .claudeapi: .payg
+        case .claude, .codex, .grok, .opencode, .googleai, .minimax: .sub
+        }
+    }
+
+    nonisolated static func ids(_ billing: ServiceBilling) -> [String] {
+        allCases.filter { $0.billing == billing }.map(\.rawValue)
+    }
+}
+
 /// One provider's export.
 nonisolated struct ServiceProviderReport: Sendable, Equatable {
     var id: String
@@ -92,10 +113,12 @@ nonisolated struct ServiceProviderReport: Sendable, Equatable {
     var plan: String?
     var windows: [ServiceWindow]
     var money: [ServiceMoney]
-    /// Pay-as-you-go: no quota windows, only money. Ranked in `paid`, not `rank`.
-    var paid: Bool
+    /// Fixed by the provider id (`ProviderID.billing`); payg ones are listed in `paid`, not `rank`.
+    var billing: ServiceBilling
     /// Today's tracked active-usage time, when session tracking is on.
     var sessionSeconds: Int?
+
+    var paid: Bool { billing == .payg }
 
     init(
         id: String,
@@ -107,7 +130,7 @@ nonisolated struct ServiceProviderReport: Sendable, Equatable {
         plan: String? = nil,
         windows: [ServiceWindow] = [],
         money: [ServiceMoney] = [],
-        paid: Bool = false,
+        billing: ServiceBilling? = nil,
         sessionSeconds: Int? = nil
     ) {
         self.id = id
@@ -119,7 +142,7 @@ nonisolated struct ServiceProviderReport: Sendable, Equatable {
         self.plan = plan
         self.windows = windows
         self.money = money
-        self.paid = paid
+        self.billing = billing ?? ProviderID(rawValue: id)?.billing ?? .sub
         self.sessionSeconds = sessionSeconds
     }
 }

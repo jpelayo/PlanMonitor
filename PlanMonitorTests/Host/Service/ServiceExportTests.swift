@@ -67,13 +67,16 @@ struct ServiceExportTests {
                 method: "GET", path: "/v1/status", version: "HTTP/1.1",
                 headers: [(name: "authorization", value: "Bearer t")], body: Data()
             ))
-            let mcp = await ServiceRouter(endpoint: .mcp, token: "t", appVersion: "1", data: source).respond(to: ServiceHTTPRequest(
-                method: "POST", path: "/mcp", version: "HTTP/1.1",
-                headers: [(name: "authorization", value: "Bearer t")],
-                body: Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage"}}"#.utf8)
-            ))
-            #expect(rpc.status == 200 && mcp.status == 200)
-            for response in [rpc, mcp] {
+            var responses = [rpc]
+            for tool in ["get_sub_usage", "get_payg_usage"] {
+                responses.append(await ServiceRouter(endpoint: .mcp, token: "t", appVersion: "1", data: source).respond(to: ServiceHTTPRequest(
+                    method: "POST", path: "/mcp", version: "HTTP/1.1",
+                    headers: [(name: "authorization", value: "Bearer t")],
+                    body: Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(tool)"}}"#.utf8)
+                )))
+            }
+            #expect(responses.allSatisfy { $0.status == 200 })
+            for response in responses {
                 let text = String(decoding: response.body, as: UTF8.self)
                 for secret in Self.secrets {
                     #expect(!text.contains(secret), "found \(secret)")

@@ -26,6 +26,32 @@ nonisolated enum ServiceSnapshot {
         ])
     }
 
+    /// The sub_based providers only, ranked (MCP `get_sub_usage`). Their money is the plan's own.
+    static func sub(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
+        let subs = reports.filter { $0.billing == .sub }
+        return .object([
+            ("v", .int(schemaVersion)),
+            ("at", .int(unix(now))),
+            ("billing", .string(ServiceBilling.sub.rawValue)),
+            ("rankKeys", .array(rankKeys.map(ServiceJSON.string))),
+            ("rank", .array(ServicePace.rank(subs, now: now).map(rankRow))),
+            ("providers", .object(subs.map { ServiceJSON.Member(key: $0.id, value: provider($0, now: now)) })),
+        ])
+    }
+
+    /// The payg_based providers only, richest first (MCP `get_payg_usage`).
+    static func payg(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
+        let paygs = reports.filter { $0.billing == .payg }
+        return .object([
+            ("v", .int(schemaVersion)),
+            ("at", .int(unix(now))),
+            ("billing", .string(ServiceBilling.payg.rawValue)),
+            ("paidKeys", .array(paidKeys.map(ServiceJSON.string))),
+            ("paid", .array(ServicePace.paid(paygs).map(paidRow))),
+            ("providers", .object(paygs.map { ServiceJSON.Member(key: $0.id, value: provider($0, now: now)) })),
+        ])
+    }
+
     /// One provider, with the same envelope so a client parses both the same way.
     static func one(_ report: ServiceProviderReport, now: Date) -> ServiceJSON {
         .object([
@@ -49,8 +75,8 @@ nonisolated enum ServiceSnapshot {
             ("stale", report.stale ? .bool(true) : nil),
             ("status", report.status.map { .string($0.rawValue) }),
             ("error", report.error.map(ServiceJSON.string)),
+            ("billing", .string(report.billing.rawValue)),
             ("plan", report.plan.map(ServiceJSON.string)),
-            ("paid", report.paid ? .bool(true) : nil),
             ("session", report.sessionSeconds.map(ServiceJSON.int)),
             ("avail", availability.map(availabilityJSON)),
             ("windows", report.windows.isEmpty ? nil : .array(report.windows.map { window($0, now: now) })),
@@ -74,6 +100,7 @@ nonisolated enum ServiceSnapshot {
             ("rate", ServicePace.rate(left: left, ttr: ttr).map { .decimal($0, places: 2) }),
             ("expected", expected.map { .int(Int(($0 * 100).rounded())) }),
             ("pace", pace.map { .decimal($0, places: 2) }),
+            ("over", ServicePace.isOver(used: window.used, expectedFraction: expected) ? .bool(true) : nil),
             ("out", ServicePace.runsOutIn(used: window.used, pace: pace, expectedFraction: expected, duration: window.duration)
                 .map(ServiceJSON.int)),
         ])
@@ -97,6 +124,65 @@ nonisolated enum ServiceSnapshot {
             ("free", availability.free.map(ServiceJSON.int)),
             ("pace", availability.pace.map { .decimal($0, places: 2) }),
             ("slack", .int(availability.slack)),
+            ("over", availability.over.isEmpty ? nil : .array(availability.over.map(ServiceJSON.string))),
+        ])
+    }
+
+    // MARK: Pace (MCP `get_pace`)
+
+    static let paceKeys = ["id", "window", "used", "expected", "pace", "out", "ttr"]
+
+    nonisolated struct PaceRow: Sendable, Equatable {
+        var id: String
+        var window: String
+        var used: Double
+        var expected: Double
+        var pace: Double?
+        var out: Int?
+        var ttr: Int?
+    }
+
+    /// Over-use and under-use only (user request 2026-12-08): every sub_based window with a white
+    /// line, split by which side of the line its bar is on. Over = used above expected, fastest first;
+    /// under = below, most room first. A bar exactly on the line is neither.
+    static func pace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
+        var over: [PaceRow] = []
+        var under: [PaceRow] = []
+        for report in reports where report.billing == .sub && report.state == .connected {
+            for window in report.windows {
+                guard let fraction = ServicePace.expectedFraction(window, now: now) else { continue }
+                let expected = fraction * 100
+                let pace = ServicePace.pace(used: window.used, expectedFraction: fraction)
+                let row = PaceRow(
+                    id: report.id, window: window.id, used: window.used, expected: expected, pace: pace,
+                    out: ServicePace.runsOutIn(used: window.used, pace: pace, expectedFraction: fraction, duration: window.duration),
+                    ttr: ServicePace.timeToReset(window.resetsAt, now: now)
+                )
+                if window.used > expected { over.append(row) } else if window.used < expected { under.append(row) }
+            }
+        }
+        let gap: (PaceRow) -> Double = { $0.used - $0.expected }
+        over.sort { gap($0) != gap($1) ? gap($0) > gap($1) : ($0.id, $0.window) < ($1.id, $1.window) }
+        under.sort { gap($0) != gap($1) ? gap($0) < gap($1) : ($0.id, $0.window) < ($1.id, $1.window) }
+        return .object([
+            ("v", .int(schemaVersion)),
+            ("at", .int(unix(now))),
+            ("billing", .string(ServiceBilling.sub.rawValue)),
+            ("paceKeys", .array(paceKeys.map(ServiceJSON.string))),
+            ("over", .array(over.map(paceRow))),
+            ("under", .array(under.map(paceRow))),
+        ])
+    }
+
+    static func paceRow(_ row: PaceRow) -> ServiceJSON {
+        .array([
+            .string(row.id),
+            .string(row.window),
+            .int(Int(row.used.rounded())),
+            .int(Int(row.expected.rounded())),
+            row.pace.map { .decimal($0, places: 2) } ?? .null,
+            row.out.map(ServiceJSON.int) ?? .null,
+            row.ttr.map(ServiceJSON.int) ?? .null,
         ])
     }
 

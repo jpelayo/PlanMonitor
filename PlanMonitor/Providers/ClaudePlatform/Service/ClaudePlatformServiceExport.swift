@@ -57,7 +57,6 @@ extension ClaudePlatformViewModel {
             status: status,
             error: ServiceExportSupport.errorCode(errorMessage),
             money: money,
-            paid: true,
             sessionSeconds: ServiceExportSupport.sessionSeconds(sessionPreferences, sessionTracker)
         )
     }

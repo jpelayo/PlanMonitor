@@ -3,6 +3,7 @@ import Foundation
 /// OpenCode for the Service: the three Go windows, each with the white marker the dropdown draws
 /// (rolling 5 h, weekly, monthly anchored to the subscription), and the credit balance. A limited
 /// window reads full, as everywhere else. The key prefix (`identityLabel`) is never exported.
+/// `sub_based` (`ProviderID.billing`): the credit goes out as the plan's money, never as payg.
 extension OpenCodeViewModel {
     func serviceReport(id: String) -> ServiceProviderReport {
         let state: ServiceState
@@ -55,9 +56,8 @@ extension OpenCodeViewModel {
             status: statusFetchedAt == nil ? nil : status,
             error: ServiceExportSupport.errorCode(errorMessage),
             windows: windows,
+            // sub_based even when only the credit balance is readable: its nature is the Go plan.
             money: money,
-            // Without Go, only the balance is left: a pay-as-you-go provider.
-            paid: windows.isEmpty && !money.isEmpty,
             sessionSeconds: ServiceExportSupport.sessionSeconds(sessionPreferences, sessionTracker)
         )
     }
