@@ -13,6 +13,7 @@ struct OpenCodeKeyRejectionTests {
             connectionState: .invalidKey(keyPrefix: "oc_sk_0123456789ab", reason: "This key was revoked, has expired or is not valid."),
             display: .goRolling,
             showRemainingPercent: false,
+            currencyStyle: .default,
             ringFill: nil,
             font: MenuBarLabel.defaultFont
         )

@@ -1,22 +1,20 @@
 import Foundation
 import SwiftUI
 
-/// OpenCode: the Go subscription's 5-hour, weekly and monthly windows, and this month's Console
-/// spend against the member's budget, both read with one Console API key.
+/// OpenCode: the Go subscription's 5-hour, weekly and monthly windows, and the workspace's Console
+/// credit balance, both read with one personal Console API key.
 ///
 /// The key lifecycle is OpenRouter's — pasted into a Connect window, validated by the API before it
 /// is stored, a 401 marking it invalid without deleting anything. The Go half is Grok's shape
-/// (window cards, the global remaining/used switch on the bar, the status pill), the money half
-/// Claude-API's conventions. The credit balance is pending: `console/api/billing/status` refuses
-/// every key, and only a signed-in console session reads it (OpenCode issue #10448).
+/// (window cards, the global remaining/used switch on the bar, the status pill). The balance is
+/// readable only with a personal key of an owner or admin (probed 2026-12-07, OpenCode issue
+/// #10448); this month's spend against a budget was removed that day — its endpoint answers 403 to
+/// every key since budgets became Controls policies.
 @MainActor
 @Observable
 final class OpenCodeViewModel {
     private(set) var connectionState: OpenCodeConnectionState = .disconnected
     private(set) var snapshot: OpenCodeSnapshot = .empty
-    /// The last poll's rows, for the Settings member picker. In memory only: other members'
-    /// addresses are never written to disk.
-    private(set) var members: [OpenCodeMemberBudget] = []
     private(set) var isLoading = false
     private(set) var errorMessage: String?
     private(set) var lastUpdated: Date?
@@ -48,34 +46,11 @@ final class OpenCodeViewModel {
         didSet { defaults.set(currencyStyle.rawValue, forKey: "opencode.currencyStyle") }
     }
 
-    /// Whose budget to show when the workspace has several members. `nil` shows the workspace's
-    /// summed spend. Re-assembles the snapshot from the last poll, without a fetch.
-    var memberID: String? {
-        didSet {
-            defaults.set(memberID, forKey: "opencode.memberID")
-            guard !isDemoMode, !members.isEmpty, let fetchedAt = snapshot.fetchedAt else { return }
-            snapshot = OpenCodeSnapshot.merging(
-                previous: snapshot,
-                members: .read(members),
-                go: .unchanged,
-                selectedMemberID: memberID,
-                fetchedAt: fetchedAt
-            )
-            persistSnapshot()
-        }
-    }
-
     /// `MenuBarLabel.variableValue`: `nil` leaves the ring whole.
     var ringFill: Double? {
         // Connected only: a refused key shows no figures, the ring included.
         guard case .connected = connectionState else { return nil }
         return ringSource.fill(for: snapshot)
-    }
-
-    /// Shown in orange above the footer: what is on screen is right, but not the whole story.
-    var degradedMessage: String? {
-        guard connectionState.showsBudget, snapshot.isWorkspaceTotal else { return nil }
-        return String(localized: "Several members share this workspace. Choose yours in Settings to see your budget.")
     }
 
     /// Three missed cycles in a row.
@@ -85,9 +60,9 @@ final class OpenCodeViewModel {
         return Date().timeIntervalSince(lastUpdated) > TimeInterval(pollingIntervalMinutes * 60 * 3)
     }
 
-    /// The member's address once a poll has named one, else the key's public prefix.
+    /// The key's public prefix: no endpoint a key reads names its member.
     var identityLabel: String? {
-        snapshot.memberEmail ?? connectionState.keyPrefix
+        connectionState.keyPrefix
     }
 
     let sessionPreferences: SessionTrackingPreferences
@@ -137,7 +112,8 @@ final class OpenCodeViewModel {
            let style = CurrencyStyle(rawValue: raw) {
             currencyStyle = style
         }
-        memberID = defaults.string(forKey: "opencode.memberID")
+        // The member picker went with the budget (2026-12-07).
+        defaults.removeObject(forKey: "opencode.memberID")
 
         setupCallbacks()
     }
@@ -189,7 +165,7 @@ final class OpenCodeViewModel {
     }
 
     /// Validates and stores a pasted key. Returns true when the connection succeeded. The key is
-    /// written only after the API answered for it — with Go usage, budgets, or both.
+    /// written only after the API answered for it — with Go usage, the balance, or both.
     func connect(with rawKey: String) async -> Bool {
         let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         connectError = nil
@@ -205,10 +181,10 @@ final class OpenCodeViewModel {
         defer { isLoading = false }
 
         let client = apiClient
-        async let membersResult = Self.attempt { try await client.fetchMemberBudgets(credential: key).map(\.member) }
+        async let balanceResult = Self.attempt { try await client.fetchBalance(credential: key) }
         async let goResult = Self.attempt { try await client.fetchGoUsage(credential: key) }
         let outcome: OpenCodePollOutcome
-        switch OpenCodePollOutcome.make(members: await membersResult, go: await goResult, fetchedAt: Date()) {
+        switch OpenCodePollOutcome.make(balance: await balanceResult, go: await goResult, fetchedAt: Date()) {
         case .success(let value):
             outcome = value
         case .failure(let error):
@@ -291,7 +267,6 @@ final class OpenCodeViewModel {
         hasCredential = false
         connectionState = .disconnected
         snapshot = .empty
-        members = []
         lastUpdated = nil
         errorMessage = nil
         isDemoMode = false
@@ -341,16 +316,10 @@ final class OpenCodeViewModel {
 
     private func apply(_ outcome: OpenCodePollOutcome) {
         guard !isDemoMode else { return }
-        switch outcome.members {
-        case .read(let rows): members = rows
-        case .unreadable: members = []
-        case .unchanged: break
-        }
         snapshot = OpenCodeSnapshot.merging(
             previous: snapshot,
-            members: outcome.members,
+            balance: outcome.balance,
             go: outcome.go,
-            selectedMemberID: memberID,
             fetchedAt: outcome.fetchedAt
         )
         lastUpdated = outcome.fetchedAt
@@ -369,14 +338,13 @@ final class OpenCodeViewModel {
         }
     }
 
-    /// Counters that only grow within their window — the Go percentages and this month's spend —
-    /// never a remaining figure, so a reset reads as a drop rather than as activity.
+    /// Counters that only grow within their window — the Go percentages — never a remaining
+    /// figure such as the balance, so a reset reads as a drop rather than as activity.
     static func activitySignals(for snapshot: OpenCodeSnapshot) -> [ActivitySignal] {
         [
             ActivitySignal.percent("goRolling", snapshot.go?.rolling?.usedPercent),
             ActivitySignal.percent("goWeekly", snapshot.go?.weekly?.usedPercent),
-            ActivitySignal.percent("goMonthly", snapshot.go?.monthly?.usedPercent),
-            ActivitySignal.amount("spent", snapshot.spent)
+            ActivitySignal.percent("goMonthly", snapshot.go?.monthly?.usedPercent)
         ].compactMap { $0 }
     }
 
@@ -448,7 +416,6 @@ extension OpenCodeViewModel: DemoCapable {
         let now = Date()
         connectionState = .connected(keyPrefix: OpenCodeDemoSnapshot.keyPrefix)
         snapshot = OpenCodeDemoSnapshot.snapshot(now: now)
-        members = []
         lastUpdated = now
         errorMessage = nil
         systemStatus = .operational

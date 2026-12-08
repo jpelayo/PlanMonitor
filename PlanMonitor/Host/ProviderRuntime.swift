@@ -59,3 +59,10 @@ extension GoogleAIViewModel: ProviderRuntime {
     func disable() async { await suspend() }
     func refresh() async { await refreshUsage() }
 }
+
+extension MiniMaxViewModel: ProviderRuntime {
+    var providerID: ProviderID { .minimax }
+    func enable() async { await resume() }
+    func disable() async { await suspend() }
+    func refresh() async { await refreshUsage() }
+}

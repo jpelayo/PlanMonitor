@@ -9,9 +9,11 @@ nonisolated struct OpenCodePersistedSnapshot: Codable, Sendable {
 
 /// The last good poll, so a relaunch or re-enable shows figures at once and validates in the
 /// background. Same shape as `ClaudePlatformSnapshotStore`, without a legacy list. Version 2 added
-/// the Go windows (2026-10-22); a version-1 blob is simply not read — nothing had shipped.
+/// the Go windows (2026-10-22); version 3 swapped the budget for the credit balance (2026-12-07).
+/// An older blob is simply not read, and the next poll refills it. The key keeps its `.v1` name;
+/// `schemaVersion` is what tells the shapes apart.
 struct OpenCodeSnapshotStore {
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     static let key = "opencode.persistedSnapshot.v1"
 
     private let defaults: UserDefaults

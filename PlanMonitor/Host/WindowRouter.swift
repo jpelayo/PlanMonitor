@@ -14,6 +14,7 @@ final class WindowRouter: NSObject, NSWindowDelegate {
         case loginClaudeAPI = "login-claudeapi"
         case connectOpenCode = "connect-opencode"
         case setupGoogleAI = "setup-googleai"
+        case connectMiniMax = "connect-minimax"
 
         var title: String {
             switch self {
@@ -24,6 +25,7 @@ final class WindowRouter: NSObject, NSWindowDelegate {
             case .loginClaudeAPI: String(localized: "Sign in to Claude-API")
             case .connectOpenCode: String(localized: "Connect OpenCode")
             case .setupGoogleAI: String(localized: "Set up Google AI")
+            case .connectMiniMax: String(localized: "Connect MiniMax")
             }
         }
     }
@@ -50,8 +52,12 @@ final class WindowRouter: NSObject, NSWindowDelegate {
         }
         guard let builder = builders[id] else { return }
 
+        // Sized once, here, and never again from the content (crash 2026-12-07): with
+        // `.preferredContentSize` a content change could resize the window inside a layout pass,
+        // the resize asked for another pass, and AppKit aborted (`_postWindowNeedsUpdateConstraints`).
+        // The views keep their own height constant instead (fixed frames, reserved message slots).
         let hosting = NSHostingController(rootView: builder())
-        hosting.sizingOptions = [.preferredContentSize]
+        hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
         window.title = id.title
         window.styleMask = [.titled, .closable, .miniaturizable]
@@ -66,8 +72,11 @@ final class WindowRouter: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// On the next run-loop turn: callers close right after changing the view's state, and the
+    /// layout that change scheduled must not run against a window that is closing.
     func close(_ id: AppWindow) {
-        windows[id]?.close()
+        guard let window = windows[id] else { return }
+        DispatchQueue.main.async { window.close() }
     }
 
     var isOpen: (AppWindow) -> Bool {
@@ -93,8 +102,9 @@ final class WindowRouter: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               let id = windows.first(where: { $0.value === window })?.key else { return }
-        // Release the hosted view so its WebView and state go away with the window.
-        window.contentViewController = nil
         windows[id] = nil
+        // Release the hosted view so its WebView and state go away with the window — on the next
+        // turn, not inside the close, so no pending layout touches a half-removed hosting view.
+        DispatchQueue.main.async { window.contentViewController = nil }
     }
 }

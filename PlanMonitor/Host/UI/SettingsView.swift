@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -8,8 +9,10 @@ struct SettingsView: View {
     @Bindable var claudeAPIViewModel: ClaudePlatformViewModel
     @Bindable var openCodeViewModel: OpenCodeViewModel
     @Bindable var googleAIViewModel: GoogleAIViewModel
+    @Bindable var miniMaxViewModel: MiniMaxViewModel
     @Bindable var providers: EnabledProviders
     @Bindable var preferences: GlobalPreferences
+    let service: ServiceController
     /// Forgets the saved menu bar positions and rebuilds the items at the default spot.
     let resetMenuBarPositions: () -> Void
     /// A tab of the per-provider section: one per enabled provider, plus the grouped dropdown's
@@ -20,6 +23,9 @@ struct SettingsView: View {
     }
 
     @State private var selectedTab: SettingsTab = .provider(.claude)
+    /// The form's scroll content height with insets, measured by the first layout; read once per
+    /// opening by `SettingsWindowFitter`.
+    @State private var formContentHeight: CGFloat = 0
 
     private var enabledProviderList: [ProviderID] {
         ProviderID.allCases.filter { providers.isEnabled($0) }
@@ -46,13 +52,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section(String(localized: "Providers")) {
-                ProviderSettingsRow(providers: providers)
-                Text(String(localized: "At least one provider must remain enabled."))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
+            // The provider switches close General (user request 2026-12-07).
             Section(String(localized: "General")) {
                 Toggle(String(localized: "Launch at login"), isOn: $preferences.launchAtLogin)
                 if let notice = preferences.launchAtLoginNotice {
@@ -105,6 +105,13 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    ProviderSettingsRow(providers: providers)
+                    Text(String(localized: "At least one provider must remain enabled."))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section(String(localized: "Display")) {
@@ -147,6 +154,7 @@ struct SettingsView: View {
                 case .provider(.claudeapi): claudePlatformControls
                 case .provider(.opencode): openCodeControls
                 case .provider(.googleai): googleAIControls
+                case .provider(.minimax): miniMaxControls
                 case .grouped: groupedMenuControls
                 }
             } header: {
@@ -155,6 +163,10 @@ struct SettingsView: View {
             .onAppear { repairSelection() }
             .onChange(of: providers.values) { _, _ in repairSelection() }
 
+            ServiceSettingsSection(service: service)
+
+            // A header, like every other section: a headerless grouped section sits flush under the
+            // one above with no visible gap (user report 2026-12-07). The app's name is not translated.
             Section {
                 LabeledContent(String(localized: "Version"), value: Bundle.main.comboAppVersion)
                 LabeledContent(String(localized: "Developer")) {
@@ -166,16 +178,27 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent(String(localized: "About")) {
-                    Text(String(localized: "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them."))
+                    Text(String(localized: "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
                 }
+            } header: {
+                Text(verbatim: "PlanMonitor")
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
+        // A flexible frame, not one that follows the content (crash 2026-12-07): resizable by the
+        // user, scrolling inside. The fitter sizes it to the content once per opening, up to 70%
+        // of the screen, outside any layout pass.
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+        } action: { _, height in
+            formContentHeight = height
+        }
+        .background(SettingsWindowFitter(contentHeight: formContentHeight))
+        .frame(minWidth: 460, idealWidth: SettingsWindowFitter.openingWidth, maxWidth: .infinity,
+               minHeight: SettingsWindowFitter.minimumHeight, idealHeight: 640, maxHeight: .infinity)
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
             preferences.refreshLoginItemState()
@@ -396,8 +419,7 @@ struct SettingsView: View {
         )
     }
 
-    /// The OpenCode shape is OpenRouter's — a pasted key, its own display and ring pickers — plus a
-    /// member picker that only appears when the workspace reports more than one member. Its Go
+    /// The OpenCode shape is OpenRouter's — a pasted key, its own display and ring pickers. Its Go
     /// percentages follow the global "Show percentage" above.
     @ViewBuilder
     private var openCodeControls: some View {
@@ -420,21 +442,19 @@ struct SettingsView: View {
                 WindowRouter.shared.open(.connectOpenCode)
             }
         }
-        if openCodeViewModel.members.count > 1 {
-            Picker(String(localized: "Member"), selection: $openCodeViewModel.memberID) {
-                Text(String(localized: "Whole workspace")).tag(String?.none)
-                ForEach(openCodeViewModel.members) { member in
-                    Text(member.email ?? member.userID).tag(Optional(member.userID))
+        VStack(alignment: .leading, spacing: 2) {
+            Picker(String(localized: "Menu bar shows"), selection: $openCodeViewModel.menuBarDisplay) {
+                ForEach(OpenCodeMenuBarDisplay.allCases, id: \.self) { display in
+                    Text(display.displayName).tag(display)
                 }
             }
             .pickerStyle(.menu)
-        }
-        Picker(String(localized: "Menu bar shows"), selection: $openCodeViewModel.menuBarDisplay) {
-            ForEach(OpenCodeMenuBarDisplay.allCases, id: \.self) { display in
-                Text(display.displayName).tag(display)
+            if openCodeViewModel.menuBarDisplay.goKind != nil {
+                Text(String(localized: "Switches to the credit balance when that window fills."))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
-        .pickerStyle(.menu)
         if openCodeViewModel.connectionState.showsBudget, !openCodeViewModel.isDemoMode,
            !openCodeViewModel.snapshot.isEmpty, openCodeViewModel.snapshot.go == nil {
             Text(String(localized: "Go limits: not available for this key or workspace."))
@@ -450,6 +470,52 @@ struct SettingsView: View {
             }
             .pickerStyle(.menu)
             if let caption = openCodeViewModel.ringSource.caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// MiniMax is OpenCode's shape without money: a pasted Token Plan key, its own display and ring
+    /// pickers. Its percentages follow the global "Show percentage" above.
+    @ViewBuilder
+    private var miniMaxControls: some View {
+        SessionTrackingControls(preferences: miniMaxViewModel.sessionPreferences)
+        MenuBarTextControls(preferences: miniMaxViewModel.menuBarText)
+        if let prefix = miniMaxViewModel.connectionState.keyPrefix {
+            LabeledContent(String(localized: "Connected with")) {
+                Text(verbatim: prefix)
+            }
+            HStack {
+                Button(String(localized: "Replace key")) {
+                    WindowRouter.shared.open(.connectMiniMax)
+                }
+                Button(String(localized: "Remove key"), role: .destructive) {
+                    Task { await miniMaxViewModel.disconnect() }
+                }
+            }
+        } else {
+            Text(String(localized: "Not connected"))
+                .foregroundStyle(.secondary)
+            Button(String(localized: "Connect MiniMax")) {
+                WindowRouter.shared.open(.connectMiniMax)
+            }
+        }
+        Picker(String(localized: "Menu bar shows"), selection: $miniMaxViewModel.menuBarDisplay) {
+            ForEach(MiniMaxMenuBarDisplay.allCases, id: \.self) { display in
+                Text(display.displayName).tag(display)
+            }
+        }
+        .pickerStyle(.menu)
+        VStack(alignment: .leading, spacing: 2) {
+            Picker(String(localized: "Menu bar ring"), selection: $miniMaxViewModel.ringSource) {
+                ForEach(MiniMaxRingSource.allCases, id: \.self) { source in
+                    Text(source.displayName).tag(source)
+                }
+            }
+            .pickerStyle(.menu)
+            if let caption = miniMaxViewModel.ringSource.caption {
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -525,7 +591,8 @@ struct SettingsView: View {
 
 }
 
-private extension Bundle {
+extension Bundle {
+    /// "0.26 (126)": Settings' Version row and the MCP `serverInfo`.
     var comboAppVersion: String {
         let version = infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = infoDictionary?["CFBundleVersion"] as? String ?? "1"

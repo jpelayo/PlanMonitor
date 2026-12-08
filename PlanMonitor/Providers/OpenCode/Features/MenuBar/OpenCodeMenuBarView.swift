@@ -4,12 +4,10 @@ import SwiftUI
 /// with the demo marker, the session time line carrying the status pill.
 ///
 /// Grok's shape on top — the Go subscription's 5-hour, weekly and monthly windows, each a card with
-/// its reset, used % as every dropdown gauge shows — and the money below: this month's Console
-/// spend against the member's budget, in the four-line money layout, then plain figures on where
-/// the budget comes from and what the spend counts. That caption matters: budgets leave out Go
-/// usage within the plan, so a Go-only month reads $0, and without saying so the figure looks
-/// broken. A half the key cannot read is left out. No log-out row: like OpenRouter, the key is
-/// removed from Settings.
+/// its reset, used % as every dropdown gauge shows — and the credit balance below it in its own
+/// block (user decision, 2026-12-07), with an "Available" row only when the workspace has a credit
+/// limit. A half the key cannot read is left out, without a line: the Connect window says which
+/// key reads what. No log-out row: like OpenRouter, the key is removed from Settings.
 struct OpenCodeMenuBarView: View {
     @Bindable var viewModel: OpenCodeViewModel
     @Bindable var providers: EnabledProviders
@@ -55,12 +53,12 @@ struct OpenCodeMenuBarView: View {
             } else {
                 if let go = viewModel.snapshot.go {
                     goSection(go)
-                    Divider()
                 }
-                if viewModel.snapshot.hasSpend {
-                    spendGauge
-                    Divider()
-                    additionalInfo
+                if let balance = viewModel.snapshot.balance {
+                    if viewModel.snapshot.go != nil {
+                        Divider()
+                    }
+                    balanceSection(balance)
                 }
             }
         }
@@ -173,52 +171,30 @@ struct OpenCodeMenuBarView: View {
         }
     }
 
-    // MARK: - Gauge
+    // MARK: - Credit balance
 
-    @ViewBuilder
-    private var spendGauge: some View {
-        let snapshot = viewModel.snapshot
-        let budget = snapshot.budget
-        OpenCodeBudgetGauge(
-            title: snapshot.isWorkspaceTotal
-                ? String(localized: "Workspace spend this month")
-                : String(localized: "Spend this month"),
-            fraction: snapshot.exceeded ? max(1, snapshot.usedFraction ?? 1) : snapshot.usedFraction,
-            usedText: snapshot.spent.map(money),
-            availableText: budget.map(money),
-            remainingText: snapshot.leftUnderBudget.map(money),
-            resetsAt: snapshot.resetsAt
-        )
-    }
-
-    // MARK: - Additional information
-
-    @ViewBuilder
-    private var additionalInfo: some View {
-        let snapshot = viewModel.snapshot
-        VStack(alignment: .leading, spacing: 4) {
-            if !snapshot.isWorkspaceTotal {
-                infoRow(String(localized: "Budget"), budgetSourceText(snapshot))
+    /// What the workspace can still spend from credit. Red at zero, where paid requests fail with
+    /// HTTP 402. A credit limit (invoiced workspaces) adds what is available under it.
+    private func balanceSection(_ balance: OpenCodeBalance) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(String(localized: "Credit balance"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text(verbatim: money(balance.balance))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(balance.isExhausted ? Color.red : .primary)
             }
-            if snapshot.exceeded {
-                Text(String(localized: "Budget reached. Requests fail until it resets or an admin raises it."))
+            .accessibilityElement(children: .combine)
+            if balance.creditLimit != nil, let available = balance.available {
+                infoRow(String(localized: "Available"), money(available))
+            }
+            if balance.isExhausted {
+                Text(String(localized: "No credit left. Paid requests fail until you add credit."))
                     .font(.caption)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(String(localized: "Counts paid models, web search and Go extra usage, not Go usage within your plan."))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func budgetSourceText(_ snapshot: OpenCodeSnapshot) -> String {
-        guard snapshot.budget != nil else { return String(localized: "None") }
-        switch snapshot.budgetSource {
-        case .custom: return String(localized: "Your own")
-        case .default: return String(localized: "Workspace default")
-        case nil: return "—"
         }
     }
 
@@ -250,14 +226,12 @@ struct OpenCodeMenuBarView: View {
 
     // MARK: - Status rows
 
-    /// Error, then degraded, then staleness. No "Updated …" line: the footer's countdown already
+    /// Error, then staleness. No "Updated …" line: the footer's countdown already
     /// says when the next poll is.
     @ViewBuilder
     private var statusRows: some View {
         if let error = viewModel.errorMessage, !isShownInBanner(error) {
             statusText(error, tint: .red)
-        } else if let degraded = viewModel.degradedMessage {
-            statusText(degraded, tint: .orange)
         }
         if let updated = viewModel.lastUpdated, viewModel.isStale, !isKeyRejected {
             statusText(String(localized: "Stale — last updated \(relative(updated))"), tint: .secondary)
@@ -294,7 +268,7 @@ struct OpenCodeMenuBarView: View {
                 symbolName: OpenCodeMenuBarLabel.symbolName,
                 fallbackSymbol: "ring.dashed",
                 title: String(localized: "Connect OpenCode"),
-                subtitle: String(localized: "Track your OpenCode Go limits and spend from the menu bar"),
+                subtitle: String(localized: "Track your OpenCode Go limits and credit balance from the menu bar"),
                 actionTitle: String(localized: "Connect"),
                 action: { WindowRouter.shared.open(.connectOpenCode) }
             )

@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// OpenCode's menu-bar label:
-///   icon → the tightest of the Go windows and the budget, coloured by severity; a rate-limited
-///          window or a reached budget is critical
-///   text → the Go window the user picked, tinted by its used share
+///   icon → the tightest of the Go windows, coloured by severity; a rate-limited window is critical
+///   text → the Go window the user picked, tinted by its used share, or the credit balance (picked,
+///          or while that window is full), red at zero
 ///
 /// The glyph is `pesetasign.ring.dashed` (₧, user decision 2026-10-22), unmistakable beside
 /// Claude's `₵`, Grok's `₲`, OpenRouter's `$` and Claude-API's `€` — not a statement about currency.
@@ -16,6 +16,7 @@ enum OpenCodeMenuBarLabel {
         connectionState: OpenCodeConnectionState,
         display: OpenCodeMenuBarDisplay,
         showRemainingPercent: Bool,
+        currencyStyle: CurrencyStyle,
         ringFill: Double?,
         font: NSFont
     ) -> MenuBarLabel {
@@ -23,12 +24,15 @@ enum OpenCodeMenuBarLabel {
         var showsBudget = false
         if case .connected = connectionState { showsBudget = true }
         let digits = showsBudget
-            ? OpenCodeMenuBarDigits.resolve(display: display, go: snapshot.go, showRemainingPercent: showRemainingPercent)
+            ? OpenCodeMenuBarDigits.resolve(
+                display: display,
+                go: snapshot.go,
+                balance: snapshot.balance,
+                showRemainingPercent: showRemainingPercent,
+                style: currencyStyle
+            )
             : OpenCodeMenuBarDigits.Resolved(text: nil, severityFraction: nil)
-        let budgetUsed = snapshot.exceeded ? 1 : snapshot.usedFraction
-        let used: Double? = showsBudget
-            ? [snapshot.go?.worstUsedFraction, budgetUsed].compactMap { $0 }.max()
-            : nil
+        let used: Double? = showsBudget ? snapshot.go?.worstUsedFraction : nil
 
         return MenuBarLabel(
             symbolName: symbolName,

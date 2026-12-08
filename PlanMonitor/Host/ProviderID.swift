@@ -12,6 +12,8 @@ nonisolated enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendab
     case opencode
     /// Google AI: the Antigravity limits, read by running `agy` through a user-installed script.
     case googleai
+    /// MiniMax: the Token Plan's 5-hour and weekly windows, read with a pasted Token Plan key.
+    case minimax
 
     var id: String { rawValue }
 
@@ -24,6 +26,7 @@ nonisolated enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendab
         case .claudeapi: "Claude-API"
         case .opencode: "OpenCode"
         case .googleai: "Google AI"
+        case .minimax: "MiniMax"
         }
     }
 }

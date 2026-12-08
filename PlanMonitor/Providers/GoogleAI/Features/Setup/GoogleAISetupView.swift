@@ -20,7 +20,8 @@ struct GoogleAISetupView: View {
             Text(viewModel.setupMessage ?? scriptStateText)
                 .font(.caption)
                 .foregroundStyle(viewModel.setupMessage != nil && viewModel.lastError != nil ? Color.red : Color.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                // Three lines reserved: the window is sized once (WindowRouter, crash 2026-12-07).
+                .lineLimit(3, reservesSpace: true)
 
             HStack {
                 Spacer()

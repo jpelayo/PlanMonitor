@@ -1,22 +1,23 @@
 import Foundation
 @testable import PlanMonitor
 
-/// Console API payloads. Two shapes, both verbatim apart from identities:
+/// Console API payloads, verbatim apart from figures:
 ///
-/// - `captured`: the live account of 2026-10-22, with its `user_id` and email replaced — one member,
-///   no budget, nothing spent (a Go-only month).
-/// - `docsExample`: the Budgets API reference's own example — $12.50 spent of a $75.25 custom budget.
+/// - `billing`: `GET /console/api/billing/status` on the live account, 2026-12-07, with the
+///   amounts replaced — $29.61 prepaid, no credit limit.
+/// - `goUsage`: `GET /inference/go/v1/usage` on the live account, 2026-10-22.
 ///
 /// No real key appears anywhere in the tests; `testKey` has the shape and nothing else.
 enum OpenCodeFixtures {
     static let testKey = "oc_sk_0123456789ab_not-a-real-secret"
 
-    static let captured = #"""
-    [{"user_id":"acc_test","email":"member@example.com","limit_micro_cents":null,"spent_micro_cents":"0","exceeded":false,"resets_at":"2026-11-01T00:00:00.000Z","source":null,"updated_at":null}]
+    static let billing = #"""
+    {"billingMode":"prepaid","mode":"pay-as-you-go","balanceMicroCents":"2961000000","creditLimitMicroCents":null,"availableMicroCents":"2961000000","canPurchaseCredits":true,"canEnableAutoRecharge":true}
     """#
 
-    static let docsExample = #"""
-    [{"user_id":"user_alice","email":"alice@example.com","limit_micro_cents":"7525000000","spent_micro_cents":"1250000000","exceeded":false,"resets_at":"2026-10-01T00:00:00.000Z","source":"custom","updated_at":"2026-09-03T12:00:00.000Z"}]
+    /// An invoiced workspace drawing on a credit limit: the balance is spent below zero.
+    static let billingCreditLimit = #"""
+    {"billingMode":"invoiced","mode":"pay-as-you-go","balanceMicroCents":"-1250000000","creditLimitMicroCents":"10000000000","availableMicroCents":"8750000000","canPurchaseCredits":false,"canEnableAutoRecharge":false}
     """#
 
     /// `GET /inference/go/v1/usage` on the live account, 2026-10-22, verbatim.
@@ -33,8 +34,13 @@ enum OpenCodeFixtures {
         try JSONDecoder().decode(OpenCodeGoUsageResponse.self, from: Data(json.utf8)).goUsage
     }
 
-    static func members(_ json: String) throws -> [OpenCodeMemberBudget] {
-        try JSONDecoder().decode([OpenCodeMemberBudgetDTO].self, from: Data(json.utf8)).map(\.member)
+    static func balance(_ json: String) throws -> OpenCodeBalance? {
+        try JSONDecoder().decode(OpenCodeBillingStatusDTO.self, from: Data(json.utf8)).balance
+    }
+
+    /// A prepaid balance of `dollars`.
+    static func prepaid(_ dollars: String) -> OpenCodeBalance {
+        OpenCodeBalance(balance: decimal(dollars), available: decimal(dollars), creditLimit: nil, billingMode: "prepaid")
     }
 
     static func decimal(_ string: String) -> Decimal {
@@ -42,6 +48,6 @@ enum OpenCodeFixtures {
     }
 
     static func utc(_ string: String) -> Date {
-        OpenCodeMemberBudgetDTO.date(from: string)!
+        OpenCodeGoUsageResponse.date(from: string)!
     }
 }

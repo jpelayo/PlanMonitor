@@ -9,7 +9,7 @@ import AppKit
 import os
 import SwiftUI
 
-/// The SwiftUI app owns only the Settings scene. The seven menu-bar items are AppKit
+/// The SwiftUI app owns only the Settings scene. The eight menu-bar items are AppKit
 /// `NSStatusItem`s (see `StatusItemController`) so their digits are real, adaptive text; the
 /// sign-in and connect windows are `NSWindow`s hosted through `WindowRouter`.
 @main
@@ -22,9 +22,11 @@ struct PlanTrackerApp: App {
     @State private var claudeAPIViewModel: ClaudePlatformViewModel
     @State private var openCodeViewModel: OpenCodeViewModel
     @State private var googleAIViewModel: GoogleAIViewModel
+    @State private var miniMaxViewModel: MiniMaxViewModel
     @State private var enabledProviders: EnabledProviders
     @State private var preferences: GlobalPreferences
     @State private var statusItems: StatusItemController
+    @State private var service: ServiceController
 
     init() {
         let launch = AppLaunchContext.current
@@ -62,7 +64,22 @@ struct PlanTrackerApp: App {
             ? NullGoogleAIScriptRunner()
             : UserUnixTaskGoogleAIRunner()
         let googleAI = GoogleAIViewModel(defaults: defaults, runner: googleAIRunner)
+        let miniMax = MiniMaxViewModel(secureStore: secureStore, defaults: defaults)
         let enabled = EnabledProviders(defaults: groupDefaults)
+        // The Service (plan: Service): read-only HTTP + MCP over what the view models already hold.
+        // Isolated (test host, UI tests) it never listens.
+        let collector = ServiceReportCollector(
+            providers: enabled, claude: claude, codex: codex, grok: grok, openRouter: openRouter,
+            claudeAPI: claudeAPI, openCode: openCode, googleAI: googleAI, miniMax: miniMax
+        )
+        let servicePreferences = ServicePreferences(defaults: defaults)
+        let service = ServiceController(
+            preferences: servicePreferences,
+            tokenStore: ServiceTokenStore(secureStore: secureStore),
+            appVersion: Bundle.main.comboAppVersion,
+            canListen: !launch.isIsolated,
+            data: collector.source
+        )
         let coordinator = ProviderRuntimeCoordinator(
             claude: claude,
             codex: codex,
@@ -70,13 +87,14 @@ struct PlanTrackerApp: App {
             openRouter: openRouter,
             claudeAPI: claudeAPI,
             openCode: openCode,
-            googleAI: googleAI
+            googleAI: googleAI,
+            miniMax: miniMax
         )
         let reviewer = ReviewerMode(
             providers: enabled,
             runtimes: [
                 .claude: claude, .codex: codex, .grok: grok, .openrouter: openRouter, .claudeapi: claudeAPI,
-                .opencode: openCode, .googleai: googleAI
+                .opencode: openCode, .googleai: googleAI, .minimax: miniMax
             ]
         )
 
@@ -90,11 +108,12 @@ struct PlanTrackerApp: App {
                 claudeAPI.pollingIntervalMinutes = minutes
                 openCode.pollingIntervalMinutes = minutes
                 googleAI.pollingIntervalMinutes = minutes
+                miniMax.pollingIntervalMinutes = minutes
             case .percentageMode(let showRemaining):
                 // The money providers sit this out: their indicators read each in its own sense
                 // (credit as remaining, spend as used), so one global switch would misreport.
-                // OpenCode's Go percentages follow it too, read straight from `globalPreferences`
-                // in its label closure below; its money never does.
+                // OpenCode's Go percentages and MiniMax's follow it too, read straight from
+                // `globalPreferences` in their label closures below; OpenCode's money never does.
                 claude.showRemainingPercent = showRemaining
                 codex.showRemainingPercent = showRemaining
                 grok.showRemainingPercent = showRemaining
@@ -111,8 +130,10 @@ struct PlanTrackerApp: App {
         _claudeAPIViewModel = State(initialValue: claudeAPI)
         _openCodeViewModel = State(initialValue: openCode)
         _googleAIViewModel = State(initialValue: googleAI)
+        _miniMaxViewModel = State(initialValue: miniMax)
         _enabledProviders = State(initialValue: enabled)
         _preferences = State(initialValue: globalPreferences)
+        _service = State(initialValue: service)
 
         // Auxiliary windows, hosted by AppKit on demand.
         let router = WindowRouter.shared
@@ -142,6 +163,9 @@ struct PlanTrackerApp: App {
         }
         router.register(.setupGoogleAI) {
             AnyView(GoogleAISetupView(viewModel: googleAI))
+        }
+        router.register(.connectMiniMax) {
+            AnyView(MiniMaxConnectKeyView(viewModel: miniMax))
         }
 
         // The grouped dropdown's view of each provider, from the same view models: its compact
@@ -221,7 +245,13 @@ struct PlanTrackerApp: App {
                     return !openCode.isDemoMode
                 },
                 isDemo: { openCode.isDemoMode },
-                balances: { [] }
+                balances: {
+                    OpenCodeGroupedBalance.lines(
+                        snapshot: openCode.snapshot,
+                        connectionState: openCode.connectionState,
+                        style: openCode.currencyStyle
+                    )
+                }
             ),
             GroupedMenuEntry(
                 id: .googleai,
@@ -231,6 +261,19 @@ struct PlanTrackerApp: App {
                 nextRefreshAt: { googleAI.nextRefreshAt },
                 canRefresh: { !googleAI.needsSetup && !googleAI.isDemoMode },
                 isDemo: { googleAI.isDemoMode },
+                balances: { [] }
+            ),
+            GroupedMenuEntry(
+                id: .minimax,
+                section: { AnyView(MiniMaxGroupedSection(viewModel: miniMax)) },
+                refresh: { await miniMax.refreshUsage() },
+                isRefreshing: { miniMax.isLoading },
+                nextRefreshAt: { miniMax.nextRefreshAt },
+                canRefresh: {
+                    guard case .connected = miniMax.connectionState else { return false }
+                    return !miniMax.isDemoMode
+                },
+                isDemo: { miniMax.isDemoMode },
                 balances: { [] }
             )
         ]
@@ -336,6 +379,7 @@ struct PlanTrackerApp: App {
                             connectionState: openCode.connectionState,
                             display: openCode.menuBarDisplay,
                             showRemainingPercent: globalPreferences.showRemainingPercent,
+                            currencyStyle: openCode.currencyStyle,
                             ringFill: openCode.ringFill,
                             font: openCode.menuBarText.font
                         )
@@ -358,6 +402,22 @@ struct PlanTrackerApp: App {
                     },
                     content: {
                         AnyView(GoogleAIMenuBarView(viewModel: googleAI, providers: enabled, preferences: globalPreferences))
+                    }
+                ),
+                .init(
+                    id: .minimax,
+                    label: {
+                        MiniMaxMenuBarLabel.make(
+                            snapshot: miniMax.snapshot,
+                            connectionState: miniMax.connectionState,
+                            display: miniMax.menuBarDisplay,
+                            showRemainingPercent: globalPreferences.showRemainingPercent,
+                            ringFill: miniMax.ringFill,
+                            font: miniMax.menuBarText.font
+                        )
+                    },
+                    content: {
+                        AnyView(MiniMaxMenuBarView(viewModel: miniMax, providers: enabled, preferences: globalPreferences))
                     }
                 )
             ],
@@ -384,6 +444,7 @@ struct PlanTrackerApp: App {
             reviewerMode: reviewer,
             statusItems: statusItems,
             preferences: globalPreferences,
+            service: service,
             launch: launch
         )
 
@@ -413,11 +474,14 @@ struct PlanTrackerApp: App {
                 claudeAPIViewModel: claudeAPIViewModel,
                 openCodeViewModel: openCodeViewModel,
                 googleAIViewModel: googleAIViewModel,
+                miniMaxViewModel: miniMaxViewModel,
                 providers: enabledProviders,
                 preferences: preferences,
+                service: service,
                 resetMenuBarPositions: { statusItems.resetPositions() }
             )
         }
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -549,6 +613,7 @@ final class AppServices {
     let reviewerMode: ReviewerMode
     let statusItems: StatusItemController
     let preferences: GlobalPreferences
+    let service: ServiceController
     let launch: AppLaunchContext
 
     init(
@@ -557,6 +622,7 @@ final class AppServices {
         reviewerMode: ReviewerMode,
         statusItems: StatusItemController,
         preferences: GlobalPreferences,
+        service: ServiceController,
         launch: AppLaunchContext
     ) {
         self.coordinator = coordinator
@@ -564,6 +630,7 @@ final class AppServices {
         self.reviewerMode = reviewerMode
         self.statusItems = statusItems
         self.preferences = preferences
+        self.service = service
         self.launch = launch
     }
 }
@@ -581,6 +648,9 @@ final class PlanTrackerAppDelegate: NSObject, NSApplicationDelegate {
         guard !services.launch.isTestHost else { return }
 
         services.statusItems.start()
+        // Before the demo return, so demo mode serves its demo figures; the test host never
+        // gets here, and the controller is inert while isolated anyway.
+        services.service.start()
 
         if services.launch.isDemo {
             services.reviewerMode.activate()
@@ -613,6 +683,8 @@ final class PlanTrackerAppDelegate: NSObject, NSApplicationDelegate {
         isTerminating = true
         guard let services = AppServices.shared else { return .terminateNow }
         services.statusItems.closeAll()
+        // Cancels both listeners and every open connection before anything else stops.
+        services.service.stop()
         Task { @MainActor in
             await services.coordinator.stopAll()
             NSApp.reply(toApplicationShouldTerminate: true)

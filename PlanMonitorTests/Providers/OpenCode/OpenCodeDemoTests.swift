@@ -11,15 +11,8 @@ struct OpenCodeDemoTests {
     @Test func theDemoPopulatesEveryRow() {
         let snapshot = OpenCodeDemoSnapshot.snapshot()
 
-        #expect(snapshot.spent != nil)                      // gauge: used
-        #expect(snapshot.budget != nil)                     // …available and remaining
-        #expect(snapshot.usedFraction != nil)               // …the bar
-        #expect(snapshot.resetsAt != nil)                   // …the reset lines
-        #expect(snapshot.budgetSource == .custom)           // "Budget" info row
-        #expect(snapshot.memberEmail != nil)                // header identity
-        #expect(!snapshot.isWorkspaceTotal)
-        #expect(!snapshot.exceeded)
-        #expect(snapshot.hasSpend)
+        #expect(snapshot.balance?.balance == OpenCodeDemoSnapshot.balance)   // the balance block
+        #expect(snapshot.balance?.isExhausted == false)
         let go = snapshot.go
         #expect(go?.rolling?.resetsAt != nil)               // the three Go cards
         #expect(go?.weekly?.resetsAt != nil)
@@ -34,11 +27,6 @@ struct OpenCodeDemoTests {
         #expect(reset == OpenCodeFixtures.utc("2026-10-26T00:00:00Z"))
     }
 
-    @Test func theDemoResetsAtTheNextUTCMonth() {
-        let now = OpenCodeFixtures.utc("2026-10-22T17:00:00Z")
-        #expect(OpenCodeDemoSnapshot.snapshot(now: now).resetsAt == OpenCodeFixtures.utc("2026-11-01T00:00:00Z"))
-    }
-
     @Test func enteringDemoConnectsShowsDataAndPersistsNothing() async {
         await withDefaultsAsync { defaults in
             let viewModel = OpenCodeViewModel(secureStore: InMemorySecureStore(), defaults: defaults)
@@ -47,9 +35,8 @@ struct OpenCodeDemoTests {
 
             #expect(viewModel.isDemoMode)
             #expect(viewModel.connectionState == .connected(keyPrefix: OpenCodeDemoSnapshot.keyPrefix))
-            #expect(viewModel.identityLabel == OpenCodeDemoSnapshot.identityLabel)
+            #expect(viewModel.identityLabel == OpenCodeDemoSnapshot.keyPrefix)
             #expect(viewModel.nextRefreshAt == nil)
-            #expect(viewModel.degradedMessage == nil)
             #expect(defaults.data(forKey: OpenCodeSnapshotStore.key) == nil)
 
             let label = OpenCodeMenuBarLabel.make(
@@ -57,6 +44,7 @@ struct OpenCodeDemoTests {
                 connectionState: viewModel.connectionState,
                 display: viewModel.menuBarDisplay,
                 showRemainingPercent: false,
+                currencyStyle: viewModel.currencyStyle,
                 ringFill: viewModel.ringFill,
                 font: MenuBarLabel.defaultFont
             )
@@ -71,6 +59,7 @@ struct OpenCodeDemoTests {
             connectionState: .disconnected,
             display: .goRolling,
             showRemainingPercent: false,
+            currencyStyle: .default,
             ringFill: nil,
             font: MenuBarLabel.defaultFont
         )
@@ -81,21 +70,32 @@ struct OpenCodeDemoTests {
     @Test func choicesPersistUnderTheirOwnKeys() async {
         await withDefaultsAsync { defaults in
             let viewModel = OpenCodeViewModel(secureStore: InMemorySecureStore(), defaults: defaults)
-            viewModel.menuBarDisplay = .goMonthly
-            viewModel.ringSource = .budget
+            viewModel.menuBarDisplay = .balance
+            viewModel.ringSource = .goWeekly
             viewModel.currencyStyle = .codeBefore
-            viewModel.memberID = "user_alice"
 
-            #expect(defaults.string(forKey: "opencode.menuBarDisplay") == "goMonthly")
-            #expect(defaults.string(forKey: "opencode.ringSource") == "budget")
+            #expect(defaults.string(forKey: "opencode.menuBarDisplay") == "balance")
+            #expect(defaults.string(forKey: "opencode.ringSource") == "goWeekly")
             #expect(defaults.string(forKey: "opencode.currencyStyle") == "codeBefore")
-            #expect(defaults.string(forKey: "opencode.memberID") == "user_alice")
 
             let restored = OpenCodeViewModel(secureStore: InMemorySecureStore(), defaults: defaults)
-            #expect(restored.menuBarDisplay == .goMonthly)
-            #expect(restored.ringSource == .budget)
+            #expect(restored.menuBarDisplay == .balance)
+            #expect(restored.ringSource == .goWeekly)
             #expect(restored.currencyStyle == .codeBefore)
-            #expect(restored.memberID == "user_alice")
+        }
+    }
+
+    /// The budget went on 2026-12-07: its ring choice falls back to off, and the member choice
+    /// is dropped from defaults.
+    @Test func retiredBudgetChoicesFallBack() async {
+        await withDefaultsAsync { defaults in
+            defaults.set("budget", forKey: "opencode.ringSource")
+            defaults.set("user_alice", forKey: "opencode.memberID")
+
+            let viewModel = OpenCodeViewModel(secureStore: InMemorySecureStore(), defaults: defaults)
+
+            #expect(viewModel.ringSource == .off)
+            #expect(defaults.string(forKey: "opencode.memberID") == nil)
         }
     }
 
@@ -109,13 +109,13 @@ struct OpenCodeDemoTests {
         return OpenCodeAPIClient(session: URLSession(configuration: config))
     }
 
-    @Test func anAcceptedKeyIsStoredAndShowsItsBudget() async throws {
+    @Test func anAcceptedKeyIsStoredAndShowsItsBalance() async throws {
         try await withDefaultsAsync { defaults in
             let memory = InMemorySecureStore()
             let viewModel = OpenCodeViewModel(
                 secureStore: memory,
                 defaults: defaults,
-                apiClient: Self.stubbedClient("opencode-connect-ok", status: 200, json: OpenCodeFixtures.docsExample)
+                apiClient: Self.stubbedClient("opencode-connect-ok", status: 200, json: OpenCodeFixtures.billing)
             )
 
             let connected = await viewModel.connect(with: OpenCodeFixtures.testKey)
@@ -124,7 +124,7 @@ struct OpenCodeDemoTests {
             #expect(connected)
             #expect(viewModel.connectError == nil)
             #expect(viewModel.connectionState == .connected(keyPrefix: "oc_sk_0123456789ab"))
-            #expect(viewModel.snapshot.budget == OpenCodeFixtures.decimal("75.25"))
+            #expect(viewModel.snapshot.balance?.balance == OpenCodeFixtures.decimal("29.61"))
             #expect(await memory.accounts == [OpenCodeCredentialStore.account])
             let stored = try await OpenCodeCredentialStore(secureStore: memory).load()
             #expect(stored?.key == OpenCodeFixtures.testKey)
@@ -154,7 +154,7 @@ struct OpenCodeDemoTests {
             let viewModel = OpenCodeViewModel(
                 secureStore: InMemorySecureStore(),
                 defaults: defaults,
-                apiClient: Self.stubbedClient("opencode-connect-shape", status: 200, json: OpenCodeFixtures.docsExample)
+                apiClient: Self.stubbedClient("opencode-connect-shape", status: 200, json: OpenCodeFixtures.billing)
             )
 
             let connected = await viewModel.connect(with: "sk-or-v1-0123456789abcdef0123")

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// OpenCode's section of the grouped dropdown: the Go windows it reports and the Console budget
-/// when there is one, one line each. Reads only OpenCode's own view model.
+/// OpenCode's section of the grouped dropdown: the Go windows it reports, one line each. The credit
+/// balance is a Balances row (`OpenCodeGroupedBalance`), as OpenRouter's is. Reads only OpenCode's
+/// own view model.
 struct OpenCodeGroupedSection: View {
     @Bindable var viewModel: OpenCodeViewModel
 
@@ -70,17 +71,6 @@ struct OpenCodeGroupedSection: View {
                     window,
                     segments: OpenCodeGoUsage.monthlyDays(endingAt: window.resetsAt),
                     duration: OpenCodeGoUsage.monthlyDuration(endingAt: window.resetsAt)
-                )
-            }
-            if snapshot.budget != nil, let used = snapshot.usedFraction {
-                CompactGaugeRow(
-                    title: snapshot.isWorkspaceTotal
-                        ? String(localized: "Workspace spend this month")
-                        : String(localized: "Spend this month"),
-                    fraction: used,
-                    // A reached budget is critical whatever the arithmetic says, as on the bar.
-                    color: OpenCodeSeverity(snapshot.exceeded ? 1 : used).color,
-                    resetsAt: snapshot.resetsAt
                 )
             }
             if let error = viewModel.errorMessage {

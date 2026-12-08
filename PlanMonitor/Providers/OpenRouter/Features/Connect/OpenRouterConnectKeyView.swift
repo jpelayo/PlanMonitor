@@ -32,12 +32,12 @@ struct OpenRouterConnectKeyView: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await connect() } }
 
-            if let error = viewModel.connectError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            // Always present, three lines reserved: the window is sized once and never follows
+            // its content (WindowRouter, crash 2026-12-07), so an error must not change the height.
+            Text(verbatim: viewModel.connectError ?? "")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(3, reservesSpace: true)
 
             Text("The key is stored in your local Keychain. Requests go directly to OpenRouter.")
                 .font(.caption2)

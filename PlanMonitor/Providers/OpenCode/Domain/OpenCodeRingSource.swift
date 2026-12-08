@@ -1,16 +1,15 @@
 import Foundation
 
 /// What fills the ring around OpenCode's menu-bar glyph. Persisted under `opencode.ringSource`.
-/// Every source fills with what is **left** — of a Go window or of the monthly budget — as the
-/// other money providers' rings do.
+/// Every source fills with what is **left** of a Go window, as the other providers' rings do. The
+/// monthly-budget source went with the budget (2026-12-07); a stored `"budget"` no longer parses
+/// and the ring falls back to `off`.
 nonisolated enum OpenCodeRingSource: String, CaseIterable, Sendable {
     /// The whole ring, as the other providers' "Disabled".
     case off
     case goRolling
     case goWeekly
     case goMonthly
-    /// What is left of the member's monthly budget.
-    case budget
 
     var displayName: String {
         switch self {
@@ -18,7 +17,6 @@ nonisolated enum OpenCodeRingSource: String, CaseIterable, Sendable {
         case .goRolling: String(localized: "Go 5-hour limit")
         case .goWeekly: String(localized: "Go weekly limit")
         case .goMonthly: String(localized: "Go monthly limit")
-        case .budget: String(localized: "Monthly budget")
         }
     }
 
@@ -27,7 +25,6 @@ nonisolated enum OpenCodeRingSource: String, CaseIterable, Sendable {
         switch self {
         case .off: nil
         case .goRolling, .goWeekly, .goMonthly: String(localized: "A full ring is an unused window.")
-        case .budget: String(localized: "A full ring is your monthly budget.")
         }
     }
 
@@ -45,8 +42,6 @@ nonisolated enum OpenCodeRingSource: String, CaseIterable, Sendable {
             used = snapshot.go?.window(preferring: .weekly).map { $0.effectivePercent / 100 }
         case .goMonthly:
             used = snapshot.go?.window(preferring: .monthly).map { $0.effectivePercent / 100 }
-        case .budget:
-            used = snapshot.usedFraction
         }
         return used.map { MenuBarUsageRing.quantise(min(max(1 - $0, 0), 1)) }
     }

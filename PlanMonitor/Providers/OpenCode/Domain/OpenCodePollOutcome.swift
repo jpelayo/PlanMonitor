@@ -17,7 +17,7 @@ nonisolated enum OpenCodePollHalf<Value: Sendable & Equatable>: Sendable, Equata
 
 /// One poll of both endpoints, reduced to what the view model applies.
 nonisolated struct OpenCodePollOutcome: Sendable, Equatable {
-    var members: OpenCodePollHalf<[OpenCodeMemberBudget]>
+    var balance: OpenCodePollHalf<OpenCodeBalance>
     var go: OpenCodePollHalf<OpenCodeGoUsage>
     var fetchedAt: Date
 
@@ -27,7 +27,7 @@ nonisolated struct OpenCodePollOutcome: Sendable, Equatable {
     ///    and a key that can read neither half is refused.
     /// 3. One half failing never blanks the other.
     static func make(
-        members: Result<[OpenCodeMemberBudget], OpenCodeAPIError>,
+        balance: Result<OpenCodeBalance?, OpenCodeAPIError>,
         go: Result<OpenCodeGoUsage?, OpenCodeAPIError>,
         fetchedAt: Date
     ) -> Result<OpenCodePollOutcome, OpenCodeAPIError> {
@@ -42,28 +42,23 @@ nonisolated struct OpenCodePollOutcome: Sendable, Equatable {
             }
         }
 
-        let membersHalf: OpenCodePollHalf<[OpenCodeMemberBudget]>
-        switch members {
-        case .success(let rows):
-            membersHalf = .read(rows)
-        case .failure(let error):
-            classify(error)
-            membersHalf = error.isTransient ? .unchanged : .unreadable
+        func half<Value>(_ result: Result<Value?, OpenCodeAPIError>) -> OpenCodePollHalf<Value> {
+            switch result {
+            case .success(let value):
+                return value.map { .read($0) } ?? .unreadable
+            case .failure(let error):
+                classify(error)
+                return error.isTransient ? .unchanged : .unreadable
+            }
         }
 
-        let goHalf: OpenCodePollHalf<OpenCodeGoUsage>
-        switch go {
-        case .success(let usage):
-            goHalf = usage.map { .read($0) } ?? .unreadable
-        case .failure(let error):
-            classify(error)
-            goHalf = error.isTransient ? .unchanged : .unreadable
-        }
+        let balanceHalf = half(balance)
+        let goHalf = half(go)
 
         if let definitive { return .failure(definitive) }
-        guard membersHalf.isRead || goHalf.isRead else {
+        guard balanceHalf.isRead || goHalf.isRead else {
             return .failure(transient ?? .missingScope)
         }
-        return .success(OpenCodePollOutcome(members: membersHalf, go: goHalf, fetchedAt: fetchedAt))
+        return .success(OpenCodePollOutcome(balance: balanceHalf, go: goHalf, fetchedAt: fetchedAt))
     }
 }

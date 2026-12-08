@@ -45,7 +45,7 @@ nonisolated struct OpenCodeGoUsageResponse: Decodable, Sendable {
             return OpenCodeGoWindow(
                 status: status,
                 percent: percent,
-                resetsAt: resetsAt.flatMap(OpenCodeMemberBudgetDTO.date(from:))
+                resetsAt: resetsAt.flatMap(OpenCodeGoUsageResponse.date(from:))
             )
         }
     }
@@ -59,5 +59,16 @@ nonisolated struct OpenCodeGoUsageResponse: Decodable, Sendable {
             monthly: usage.monthly?.window
         )
         return result.isEmpty ? nil : result
+    }
+
+    /// ISO 8601 as the backend writes it, `2026-10-22T22:29:03.000Z`, with or without the
+    /// fractional seconds. Formatters are built per call: polls are minutes apart.
+    static func date(from string: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: string) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: string)
     }
 }

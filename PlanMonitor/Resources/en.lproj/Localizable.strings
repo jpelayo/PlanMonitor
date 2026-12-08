@@ -161,7 +161,7 @@
 "Track your Codex usage from the menu bar" = "Track your ChatGPT / Codex usage from the menu bar";
 "Connected as" = "Connected as";
 "Remove management key" = "Remove management key";
-"PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them.";
+"PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them.";
 "Extra Credits" = "Extra Credits";
 "Extra usage credits" = "Extra usage credits";
 "Auto top-up is on" = "Auto top-up is on";
@@ -318,16 +318,14 @@
 /* OpenCode */
 "PlanMonitor for OpenCode" = "PlanMonitor for OpenCode";
 "Connect OpenCode" = "Connect OpenCode";
-"Track your OpenCode Go limits and spend from the menu bar" = "Track your OpenCode Go limits and spend from the menu bar";
-"PlanMonitor needs an OpenCode Console API key that can **read usage and budgets**. It reads your Go limits, this month's spend and your budget, and cannot call models or spend credit." = "PlanMonitor needs an OpenCode Console API key that can **read usage and budgets**. It reads your Go limits, this month's spend and your budget, and cannot call models or spend credit.";
-"1. Open Account → Personal API keys in the OpenCode Console" = "1. Open Account → Personal API keys in the OpenCode Console";
-"2. Create a key with Restricted permissions: Usage and Budgets set to Read" = "2. Create a key with Restricted permissions: Usage and Budgets set to Read";
+"1. In the OpenCode Console, open Settings → Account → Personal API keys → Add" = "1. In the OpenCode Console, open Settings → Account → Personal API keys → Add";
+"2. Give the key wide read permissions" = "2. Give the key wide read permissions";
+"Only a personal key created there works: keys created anywhere else, such as the workspace's Credentials, do not." = "Only a personal key created there works: keys created anywhere else, such as the workspace's Credentials, do not.";
 "Open the OpenCode Console" = "Open the OpenCode Console";
 "The key is stored in your local Keychain. Requests go directly to OpenCode." = "The key is stored in your local Keychain. Requests go directly to OpenCode.";
 "That does not look like an OpenCode API key." = "That does not look like an OpenCode API key.";
 "Not connected. Add an OpenCode API key." = "Not connected. Add an OpenCode API key.";
 "This key was revoked, has expired or is not valid." = "This key was revoked, has expired or is not valid.";
-"This key can read neither Go usage nor budgets. Give it Usage › Read and Budgets › Read in the OpenCode Console." = "This key can read neither Go usage nor budgets. Give it Usage › Read and Budgets › Read in the OpenCode Console.";
 "OpenCode is rate limiting requests. Backing off." = "OpenCode is rate limiting requests. Backing off.";
 "Unexpected response from OpenCode (HTTP %lld)." = "Unexpected response from OpenCode (HTTP %lld).";
 "OpenCode changed its response format: %@" = "OpenCode changed its response format: %@";
@@ -346,19 +344,8 @@
 "Go requests are paused until the reset unless Extra usage is on." = "Go requests are paused until the reset unless Extra usage is on.";
 "Go limits: not available for this key or workspace." = "Go limits: not available for this key or workspace.";
 "No usage data yet" = "No usage data yet";
-"Monthly budget" = "Monthly budget";
-"A full ring is your monthly budget." = "A full ring is your monthly budget.";
-"Workspace spend this month" = "Workspace spend this month";
-"Budget" = "Budget";
-"None" = "None";
-"Your own" = "Your own";
-"Budget reached. Requests fail until it resets or an admin raises it." = "Budget reached. Requests fail until it resets or an admin raises it.";
-"Counts paid models, web search and Go extra usage, not Go usage within your plan." = "Counts paid models, web search and Go extra usage, not Go usage within your plan.";
-"Several members share this workspace. Choose yours in Settings to see your budget." = "Several members share this workspace. Choose yours in Settings to see your budget.";
 "Connected with" = "Connected with";
 "Remove key" = "Remove key";
-"Member" = "Member";
-"Whole workspace" = "Whole workspace";
 "Checking sign-in…" = "Checking sign-in…";
 "Couldn't confirm the session. Retrying shortly." = "Couldn't confirm the session. Retrying shortly.";
 "Group into one menu-bar item" = "Group into one menu-bar item";
@@ -404,3 +391,57 @@
 "agy's usage report has changed. Update PlanMonitor." = "agy's usage report has changed. Update PlanMonitor.";
 "agy did not answer in time." = "agy did not answer in time.";
 "macOS could not run the helper script." = "macOS could not run the helper script.";
+
+/* OpenCode credit balance (2026-12-07) */
+"Available" = "Available";
+"Credit balance" = "Credit balance";
+"No credit left. Paid requests fail until you add credit." = "No credit left. Paid requests fail until you add credit.";
+"PlanMonitor needs an OpenCode Console API key that can **read your Go limits and credit balance**. It cannot call models or spend credit." = "PlanMonitor needs an OpenCode Console API key that can **read your Go limits and credit balance**. It cannot call models or spend credit.";
+"Switches to the credit balance when that window fills." = "Switches to the credit balance when that window fills.";
+"This key can read neither Go usage nor the credit balance. Use a personal key with wide read permissions." = "This key can read neither Go usage nor the credit balance. Use a personal key with wide read permissions.";
+"Track your OpenCode Go limits and credit balance from the menu bar" = "Track your OpenCode Go limits and credit balance from the menu bar";
+
+/* Service (2026-12-08) */
+"Service" = "Service";
+"Listening address" = "Listening address";
+"this Mac only" = "this Mac only";
+"all addresses" = "all addresses";
+"local network" = "local network";
+"private network" = "private network";
+"Tailscale or carrier-grade NAT" = "Tailscale or carrier-grade NAT";
+"Reachable from your Tailscale devices." = "Reachable from your Tailscale devices.";
+"Reachable from other devices. Traffic is not encrypted: the token and figures can be read on this network." = "Reachable from other devices. Traffic is not encrypted: the token and figures can be read on this network.";
+"HTTP server (JSON)" = "HTTP server (JSON)";
+"MCP server" = "MCP server";
+"Port" = "Port";
+"Use a port from 1024 to 65535, different for each server" = "Use a port from 1024 to 65535, different for each server";
+"Copy" = "Copy";
+"Starting…" = "Starting…";
+"Another app is using this port" = "Another app is using this port";
+"macOS did not allow this port" = "macOS did not allow this port";
+"The server could not start" = "The server could not start";
+"The access token could not be read from the Keychain. Retrying." = "The access token could not be read from the Keychain. Retrying.";
+"Access token" = "Access token";
+"Regenerate" = "Regenerate";
+"The Keychain did not save the token. The current token still works." = "The Keychain did not save the token. The current token still works.";
+"Clients send it as Authorization: Bearer <token>. Regenerating disconnects them." = "Clients send it as Authorization: Bearer <token>. Regenerating disconnects them.";
+
+/* MiniMax (2026-12-08) */
+"PlanMonitor for MiniMax" = "PlanMonitor for MiniMax";
+"Connect MiniMax" = "Connect MiniMax";
+"Track your MiniMax Token Plan limits from the menu bar" = "Track your MiniMax Token Plan limits from the menu bar";
+"PlanMonitor needs your MiniMax **Token Plan key** to read your 5-hour and weekly limits. It only reads them and never calls a model." = "PlanMonitor needs your MiniMax **Token Plan key** to read your 5-hour and weekly limits. It only reads them and never calls a model.";
+"1. In the MiniMax console, open Account → Token Plan" = "1. In the MiniMax console, open Account → Token Plan";
+"2. Copy the Token Plan API key" = "2. Copy the Token Plan API key";
+"A pay-as-you-go API key does not work: it has no Token Plan." = "A pay-as-you-go API key does not work: it has no Token Plan.";
+"Open the MiniMax console" = "Open the MiniMax console";
+"The key is stored in your local Keychain. Requests go directly to MiniMax." = "The key is stored in your local Keychain. Requests go directly to MiniMax.";
+"That does not look like a MiniMax API key." = "That does not look like a MiniMax API key.";
+"Not connected. Add a MiniMax Token Plan key." = "Not connected. Add a MiniMax Token Plan key.";
+"This key has no Token Plan. Use the key from Account › Token Plan." = "This key has no Token Plan. Use the key from Account › Token Plan.";
+"MiniMax is rate limiting requests. Backing off." = "MiniMax is rate limiting requests. Backing off.";
+"Unexpected response from MiniMax (HTTP %lld)." = "Unexpected response from MiniMax (HTTP %lld).";
+"MiniMax returned error %lld." = "MiniMax returned error %lld.";
+"MiniMax changed its response format: %@" = "MiniMax changed its response format: %@";
+"MiniMax key" = "MiniMax key";
+"MiniMax requests are paused until the limit resets." = "MiniMax requests are paused until the limit resets.";

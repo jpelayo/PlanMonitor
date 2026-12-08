@@ -1,6 +1,6 @@
 import Foundation
 
-/// Owns the refresh loop: each cycle reads the Go windows and the member budgets concurrently.
+/// Owns the refresh loop: each cycle reads the Go windows and the credit balance concurrently.
 ///
 /// `OpenRouterBudgetPollingService`'s shape without its caches — both figures move every cycle, so
 /// nothing is slow enough to cache: an interruptible sleep, so an interval change applies at once
@@ -87,10 +87,10 @@ actor OpenCodePollingService {
         defer { inFlight = false }
 
         // Concurrent, and each result separate: one endpoint failing must not blank the other.
-        async let membersResult = attempt { try await self.apiClient.fetchMemberBudgets().map(\.member) }
+        async let balanceResult = attempt { try await self.apiClient.fetchBalance() }
         async let goResult = attempt { try await self.apiClient.fetchGoUsage() }
 
-        switch OpenCodePollOutcome.make(members: await membersResult, go: await goResult, fetchedAt: Date()) {
+        switch OpenCodePollOutcome.make(balance: await balanceResult, go: await goResult, fetchedAt: Date()) {
         case .success(let outcome):
             consecutiveFailures = 0
             onUpdate?(outcome)

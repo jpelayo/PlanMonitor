@@ -4,8 +4,8 @@ nonisolated enum OpenCodeAPIError: Error, LocalizedError, Equatable {
     case noCredential
     /// Revoked, expired, or never valid. Keys can be created with a 1-, 7- or 30-day expiry.
     case unauthorized
-    /// A real key that may read neither budgets nor Go usage. A 403 from one endpoint alone only
-    /// hides that half.
+    /// A real key that may read neither Go usage nor the balance. A 403 from one endpoint alone
+    /// only hides that half.
     case missingScope
     case rateLimited(retryAfter: TimeInterval?)
     case network(String)
@@ -19,7 +19,7 @@ nonisolated enum OpenCodeAPIError: Error, LocalizedError, Equatable {
         case .unauthorized:
             String(localized: "This key was revoked, has expired or is not valid.")
         case .missingScope:
-            String(localized: "This key can read neither Go usage nor budgets. Give it Usage › Read and Budgets › Read in the OpenCode Console.")
+            String(localized: "This key can read neither Go usage nor the credit balance. Use a personal key with wide read permissions.")
         case .rateLimited:
             String(localized: "OpenCode is rate limiting requests. Backing off.")
         case .network(let reason):
@@ -41,24 +41,27 @@ nonisolated enum OpenCodeAPIError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Read-only client for the two things a Console key can read (probed 2026-10-22):
+/// Read-only client for the two things a Console key can read:
 ///
-/// - `GET https://opencode.ai/inference/go/v1/usage` — the Go subscription's three windows. The old
-///   open-source console routed `GET /zen/go/v1/usage` here (`inference-proxy.ts`), with the key as
-///   a Bearer token, `oc_sk_` keys included.
-/// - `GET https://opencode.ai/console/api/v1/budgets/members` — this month's spend and budget.
+/// - `GET https://opencode.ai/inference/go/v1/usage` — the Go subscription's three windows (probed
+///   2026-10-22). The old open-source console routed `GET /zen/go/v1/usage` here
+///   (`inference-proxy.ts`), with the key as a Bearer token, `oc_sk_` keys included.
+/// - `GET https://opencode.ai/console/api/billing/status` — the credit balance (probed 2026-12-07,
+///   OpenCode issue #10448). Only a personal key of an owner or admin reads it; workspace keys get
+///   403 even with Full access.
 ///
-/// The credit balance is not readable: `inference/v1/usage` and `inference/v1/balance` are 404.
+/// `console/api/v1/budgets/members` (this month's spend) answered 403 to every key on 2026-12-07,
+/// after budgets became Controls policies, and is no longer read.
 ///
 /// Structurally incapable of mutation: `request` hardcodes GET and takes no method. A key with
-/// Budgets › Write could change limits, so this is enforced by construction. The key travels only
+/// Billing › Write could change settings, so this is enforced by construction. The key travels only
 /// in the `Authorization` header — never in a URL, a log, or a snapshot.
 actor OpenCodeAPIClient {
     private static let host = "opencode.ai"
-    private static let budgetsURL = URL(string: "https://opencode.ai/console/api/v1/budgets/members")!
+    private static let billingURL = URL(string: "https://opencode.ai/console/api/billing/status")!
     private static let goUsageURL = URL(string: "https://opencode.ai/inference/go/v1/usage")!
     private static let maxResponseBytes = 2 * 1024 * 1024
-    static let budgetsPath = "/budgets/members"
+    static let billingPath = "/billing/status"
     static let goUsagePath = "/go/v1/usage"
 
     private let session: URLSession
@@ -94,10 +97,25 @@ actor OpenCodeAPIClient {
         credential = key
     }
 
-    /// Every member's monthly budget. With `credential`, validates a candidate key without
-    /// storing it — the connect flow.
-    func fetchMemberBudgets(credential overrideCredential: String? = nil) async throws -> [OpenCodeMemberBudgetDTO] {
-        try await request(url: Self.budgetsURL, endpoint: Self.budgetsPath, credential: overrideCredential)
+    /// The credit balance, or `nil` when this key cannot read it: a 403 (a workspace key, or no
+    /// billing access) or a 404 is "not here", not a failure. A 401 still throws. With
+    /// `credential`, validates a candidate key without storing it — the connect flow.
+    func fetchBalance(credential overrideCredential: String? = nil) async throws -> OpenCodeBalance? {
+        do {
+            let response: OpenCodeBillingStatusDTO = try await request(
+                url: Self.billingURL,
+                endpoint: Self.billingPath,
+                credential: overrideCredential
+            )
+            guard let balance = response.balance else {
+                throw OpenCodeAPIError.invalidPayload(endpoint: Self.billingPath, reason: "no balance")
+            }
+            return balance
+        } catch OpenCodeAPIError.missingScope {
+            return nil
+        } catch OpenCodeAPIError.invalidResponse(endpoint: _, statusCode: 404) {
+            return nil
+        }
     }
 
     /// The Go windows, or `nil` when this key or workspace has none to read: a 403 (no Usage scope)

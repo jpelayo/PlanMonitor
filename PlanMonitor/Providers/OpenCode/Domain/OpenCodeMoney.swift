@@ -53,11 +53,4 @@ nonisolated enum OpenCodeMoney {
         }
         return "\(Int(value.rounded(.towardZero)))"
     }
-
-    /// Spent against a budget, or `nil` when there is no budget to divide by. Unclamped: spend can
-    /// end slightly above a budget, because requests already running are allowed to finish.
-    static func usedFraction(spent: Decimal?, budget: Decimal?) -> Double? {
-        guard let spent, let budget, budget > 0 else { return nil }
-        return (spent as NSDecimalNumber).doubleValue / (budget as NSDecimalNumber).doubleValue
-    }
 }

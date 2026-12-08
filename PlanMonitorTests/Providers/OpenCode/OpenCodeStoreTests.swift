@@ -7,9 +7,9 @@ struct OpenCodeStoreTests {
     private static let fixedDate = Date(timeIntervalSince1970: 1_792_000_000)
 
     private static func snapshot() throws -> OpenCodeSnapshot {
-        OpenCodeSnapshot.assemble(
-            members: try OpenCodeFixtures.members(OpenCodeFixtures.docsExample),
-            selectedMemberID: nil,
+        OpenCodeSnapshot(
+            go: try OpenCodeFixtures.go(OpenCodeFixtures.goUsageLimited),
+            balance: try OpenCodeFixtures.balance(OpenCodeFixtures.billingCreditLimit),
             fetchedAt: fixedDate
         )
     }
@@ -56,6 +56,17 @@ struct OpenCodeStoreTests {
             )
             defaults.set(try JSONEncoder().encode(future), forKey: OpenCodeSnapshotStore.key)
 
+            #expect(OpenCodeSnapshotStore(defaults: defaults).load() == nil)
+        }
+    }
+
+    /// Version 2 carried the budget; after the 2026-12-07 swap it is not read, and the next poll
+    /// refills the store.
+    @Test func theBudgetEraSnapshotIsNotRead() throws {
+        #expect(OpenCodeSnapshotStore.schemaVersion == 3)
+        try withDefaults { defaults in
+            let old = #"{"schemaVersion":2,"providerID":"opencode","lastUpdated":0,"snapshot":{"budgetsReadable":true,"exceeded":false,"memberCount":1,"isWorkspaceTotal":false}}"#
+            defaults.set(Data(old.utf8), forKey: OpenCodeSnapshotStore.key)
             #expect(OpenCodeSnapshotStore(defaults: defaults).load() == nil)
         }
     }

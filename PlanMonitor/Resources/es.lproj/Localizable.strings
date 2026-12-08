@@ -164,7 +164,7 @@
 "Track your Codex usage from the menu bar" = "Controla tu uso de ChatGPT / Codex desde la barra de menús";
 "Connected as" = "Conectado como";
 "Remove management key" = "Eliminar clave de gestión";
-"PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor es una herramienta independiente para usar con Claude, Claude Platform, Codex, Google AI, Grok, OpenCode y OpenRouter. No está afiliada a los proveedores ni cuenta con su respaldo.";
+"PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor es una herramienta independiente para usar con Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode y OpenRouter. No está afiliada a los proveedores ni cuenta con su respaldo.";
 
 /* Aplicación unificada — anfitrión */
 "PlanMonitor for Claude" = "PlanMonitor para Claude";
@@ -318,16 +318,14 @@
 /* OpenCode */
 "PlanMonitor for OpenCode" = "PlanMonitor para OpenCode";
 "Connect OpenCode" = "Conectar OpenCode";
-"Track your OpenCode Go limits and spend from the menu bar" = "Controla tus límites de OpenCode Go y tu gasto desde la barra de menús";
-"PlanMonitor needs an OpenCode Console API key that can **read usage and budgets**. It reads your Go limits, this month's spend and your budget, and cannot call models or spend credit." = "PlanMonitor necesita una clave de API de la consola de OpenCode que pueda **leer el uso y los presupuestos**. Lee tus límites de Go, el gasto de este mes y tu presupuesto, y no puede llamar a modelos ni gastar crédito.";
-"1. Open Account → Personal API keys in the OpenCode Console" = "1. Abre Account → Personal API keys en la consola de OpenCode";
-"2. Create a key with Restricted permissions: Usage and Budgets set to Read" = "2. Crea una clave con permisos Restricted: Usage y Budgets en Read";
+"1. In the OpenCode Console, open Settings → Account → Personal API keys → Add" = "1. En la consola de OpenCode, abre Settings → Account → Personal API keys → Add";
+"2. Give the key wide read permissions" = "2. Dale a la clave permisos de lectura amplios";
+"Only a personal key created there works: keys created anywhere else, such as the workspace's Credentials, do not." = "Solo funciona una clave personal creada ahí: las creadas en cualquier otro sitio, como las Credentials del workspace, no.";
 "Open the OpenCode Console" = "Abrir la consola de OpenCode";
 "The key is stored in your local Keychain. Requests go directly to OpenCode." = "La clave se guarda en tu Llavero local. Las peticiones van directamente a OpenCode.";
 "That does not look like an OpenCode API key." = "Eso no parece una clave de API de OpenCode.";
 "Not connected. Add an OpenCode API key." = "Sin conexión. Añade una clave de API de OpenCode.";
 "This key was revoked, has expired or is not valid." = "Esta clave fue revocada, ha caducado o no es válida.";
-"This key can read neither Go usage nor budgets. Give it Usage › Read and Budgets › Read in the OpenCode Console." = "Esta clave no puede leer ni el uso de Go ni los presupuestos. Dale Usage › Read y Budgets › Read en la consola de OpenCode.";
 "OpenCode is rate limiting requests. Backing off." = "OpenCode está limitando las peticiones. Reduciendo la frecuencia.";
 "Unexpected response from OpenCode (HTTP %lld)." = "Respuesta inesperada de OpenCode (HTTP %lld).";
 "OpenCode changed its response format: %@" = "OpenCode cambió el formato de su respuesta: %@";
@@ -346,19 +344,8 @@
 "Go requests are paused until the reset unless Extra usage is on." = "Las peticiones de Go quedan en pausa hasta el reinicio, salvo que Extra usage esté activado.";
 "Go limits: not available for this key or workspace." = "Límites de Go: no disponibles para esta clave o este espacio.";
 "No usage data yet" = "Aún no hay datos de uso";
-"Monthly budget" = "Presupuesto mensual";
-"A full ring is your monthly budget." = "El anillo completo es tu presupuesto mensual.";
-"Workspace spend this month" = "Gasto del espacio este mes";
-"Budget" = "Presupuesto";
-"None" = "Ninguno";
-"Your own" = "Propio";
-"Budget reached. Requests fail until it resets or an admin raises it." = "Presupuesto alcanzado. Las peticiones fallarán hasta que se reinicie o un administrador lo aumente.";
-"Counts paid models, web search and Go extra usage, not Go usage within your plan." = "Cuenta los modelos de pago, la búsqueda web y el uso extra de Go, no el uso de Go incluido en tu plan.";
-"Several members share this workspace. Choose yours in Settings to see your budget." = "Varios miembros comparten este espacio. Elige el tuyo en Ajustes para ver tu presupuesto.";
 "Connected with" = "Conectado con";
 "Remove key" = "Eliminar clave";
-"Member" = "Miembro";
-"Whole workspace" = "Todo el espacio";
 "Checking sign-in…" = "Comprobando la sesión…";
 "Couldn't confirm the session. Retrying shortly." = "No se ha podido confirmar la sesión. Se reintentará en breve.";
 "Group into one menu-bar item" = "Agrupar en un solo icono de la barra de menús";
@@ -404,3 +391,57 @@
 "agy's usage report has changed. Update PlanMonitor." = "El informe de uso de agy ha cambiado. Actualiza PlanMonitor.";
 "agy did not answer in time." = "agy no respondió a tiempo.";
 "macOS could not run the helper script." = "macOS no pudo ejecutar el script auxiliar.";
+
+/* OpenCode credit balance (2026-12-07) */
+"Available" = "Disponible";
+"Credit balance" = "Saldo de créditos";
+"No credit left. Paid requests fail until you add credit." = "No quedan créditos. Las peticiones de pago fallarán hasta que añadas créditos.";
+"PlanMonitor needs an OpenCode Console API key that can **read your Go limits and credit balance**. It cannot call models or spend credit." = "PlanMonitor necesita una clave de API de la consola de OpenCode que pueda **leer tus límites de Go y tu saldo de créditos**. No puede llamar a modelos ni gastar créditos.";
+"Switches to the credit balance when that window fills." = "Cambia al saldo de créditos cuando esa ventana se llena.";
+"This key can read neither Go usage nor the credit balance. Use a personal key with wide read permissions." = "Esta clave no puede leer ni el uso de Go ni el saldo de créditos. Usa una clave personal con permisos de lectura amplios.";
+"Track your OpenCode Go limits and credit balance from the menu bar" = "Sigue tus límites de OpenCode Go y tu saldo de créditos desde la barra de menús";
+
+/* Service (2026-12-08) */
+"Service" = "Servicio";
+"Listening address" = "Dirección de escucha";
+"this Mac only" = "solo este Mac";
+"all addresses" = "todas las direcciones";
+"local network" = "red local";
+"private network" = "red privada";
+"Tailscale or carrier-grade NAT" = "Tailscale o NAT del operador";
+"Reachable from your Tailscale devices." = "Accesible desde tus dispositivos de Tailscale.";
+"Reachable from other devices. Traffic is not encrypted: the token and figures can be read on this network." = "Accesible desde otros dispositivos. El tráfico no va cifrado: el token y las cifras pueden leerse en esta red.";
+"HTTP server (JSON)" = "Servidor HTTP (JSON)";
+"MCP server" = "Servidor MCP";
+"Port" = "Puerto";
+"Use a port from 1024 to 65535, different for each server" = "Usa un puerto de 1024 a 65535, distinto para cada servidor";
+"Copy" = "Copiar";
+"Starting…" = "Iniciando…";
+"Another app is using this port" = "Otra app está usando este puerto";
+"macOS did not allow this port" = "macOS no ha permitido este puerto";
+"The server could not start" = "El servidor no ha podido iniciarse";
+"The access token could not be read from the Keychain. Retrying." = "No se ha podido leer el token de acceso del llavero. Reintentando.";
+"Access token" = "Token de acceso";
+"Regenerate" = "Regenerar";
+"The Keychain did not save the token. The current token still works." = "El llavero no ha guardado el token. El token actual sigue funcionando.";
+"Clients send it as Authorization: Bearer <token>. Regenerating disconnects them." = "Los clientes lo envían como Authorization: Bearer <token>. Regenerarlo los desconecta.";
+
+/* MiniMax (2026-12-08) */
+"PlanMonitor for MiniMax" = "PlanMonitor para MiniMax";
+"Connect MiniMax" = "Conectar MiniMax";
+"Track your MiniMax Token Plan limits from the menu bar" = "Sigue los límites de tu Token Plan de MiniMax desde la barra de menús";
+"PlanMonitor needs your MiniMax **Token Plan key** to read your 5-hour and weekly limits. It only reads them and never calls a model." = "PlanMonitor necesita tu **clave del Token Plan** de MiniMax para leer tus límites de 5 horas y semanal. Solo los lee y nunca llama a un modelo.";
+"1. In the MiniMax console, open Account → Token Plan" = "1. En la consola de MiniMax, abre Account → Token Plan";
+"2. Copy the Token Plan API key" = "2. Copia la clave de API del Token Plan";
+"A pay-as-you-go API key does not work: it has no Token Plan." = "Una clave de API de pago por uso no sirve: no tiene Token Plan.";
+"Open the MiniMax console" = "Abrir la consola de MiniMax";
+"The key is stored in your local Keychain. Requests go directly to MiniMax." = "La clave se guarda en tu Llavero local. Las peticiones van directamente a MiniMax.";
+"That does not look like a MiniMax API key." = "Eso no parece una clave de API de MiniMax.";
+"Not connected. Add a MiniMax Token Plan key." = "Sin conexión. Añade una clave del Token Plan de MiniMax.";
+"This key has no Token Plan. Use the key from Account › Token Plan." = "Esta clave no tiene Token Plan. Usa la clave de Account › Token Plan.";
+"MiniMax is rate limiting requests. Backing off." = "MiniMax está limitando las peticiones. Reduciendo la frecuencia.";
+"Unexpected response from MiniMax (HTTP %lld)." = "Respuesta inesperada de MiniMax (HTTP %lld).";
+"MiniMax returned error %lld." = "MiniMax devolvió el error %lld.";
+"MiniMax changed its response format: %@" = "MiniMax cambió el formato de su respuesta: %@";
+"MiniMax key" = "Clave de MiniMax";
+"MiniMax requests are paused until the limit resets." = "Las peticiones a MiniMax están en pausa hasta que se reinicie el límite.";

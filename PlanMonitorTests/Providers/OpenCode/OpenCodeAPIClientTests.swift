@@ -8,7 +8,7 @@ private struct OpenCodeTestClient {
     let client: OpenCodeAPIClient
     let session: URLSession
 
-    init(_ token: String, status: Int = 200, json: String = OpenCodeFixtures.captured, headers: [String: String] = [:]) {
+    init(_ token: String, status: Int = 200, json: String = OpenCodeFixtures.billing, headers: [String: String] = [:]) {
         self.token = token
         StubURLProtocol.setStub(.init(status: status, body: Data(json.utf8), headers: headers), for: token)
         let config = URLSessionConfiguration.ephemeral
@@ -26,52 +26,58 @@ struct OpenCodeAPIClientTests {
 
     // MARK: - Decoding
 
-    @Test func theDocsExampleDecodesToDollars() async throws {
-        let stub = OpenCodeTestClient("opencode-docs", json: OpenCodeFixtures.docsExample)
-        let rows = try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey)
-        let member = try #require(rows.first?.member)
+    @Test func theCapturedBalanceDecodesToDollars() async throws {
+        let stub = OpenCodeTestClient("opencode-billing")
+        let balance = try #require(try await stub.client.fetchBalance(credential: OpenCodeFixtures.testKey))
 
-        #expect(member.userID == "user_alice")
-        #expect(member.spent == OpenCodeFixtures.decimal("12.5"))
-        #expect(member.budget == OpenCodeFixtures.decimal("75.25"))
-        #expect(member.source == .custom)
-        #expect(member.exceeded == false)
-        #expect(member.resetsAt == OpenCodeFixtures.utc("2026-10-01T00:00:00Z"))
+        #expect(balance.balance == OpenCodeFixtures.decimal("29.61"))
+        #expect(balance.available == OpenCodeFixtures.decimal("29.61"))
+        #expect(balance.creditLimit == nil)
+        #expect(balance.billingMode == "prepaid")
+        #expect(balance.spendable == OpenCodeFixtures.decimal("29.61"))
+        #expect(!balance.isExhausted)
     }
 
-    /// `null` is "no budget", never a $0 one.
-    @Test func theCapturedAccountHasNoBudget() async throws {
-        let stub = OpenCodeTestClient("opencode-captured")
-        let rows = try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey)
-        let member = try #require(rows.first?.member)
-
-        #expect(member.budget == nil)
-        #expect(member.source == nil)
-        #expect(member.spent == 0)
-        #expect(member.resetsAt == OpenCodeFixtures.utc("2026-11-01T00:00:00Z"))
+    /// Under a credit limit the balance goes negative; what can be spent is `available`.
+    @Test func aCreditLimitSpendsWhatIsAvailable() throws {
+        let balance = try #require(try OpenCodeFixtures.balance(OpenCodeFixtures.billingCreditLimit))
+        #expect(balance.balance == OpenCodeFixtures.decimal("-12.5"))
+        #expect(balance.creditLimit == OpenCodeFixtures.decimal("100"))
+        #expect(balance.spendable == OpenCodeFixtures.decimal("87.5"))
+        #expect(!balance.isExhausted)
     }
 
-    @Test func plainNumbersAreAcceptedToo() async throws {
-        let json = #"[{"user_id":"u","limit_micro_cents":7525000000,"spent_micro_cents":1250000000,"exceeded":false}]"#
-        let stub = OpenCodeTestClient("opencode-numbers", json: json)
-        let member = try #require(try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey).first?.member)
+    @Test func plainNumbersAreAcceptedToo() throws {
+        let json = #"{"balanceMicroCents":2961000000,"availableMicroCents":2961000000}"#
+        let balance = try #require(try OpenCodeFixtures.balance(json))
+        #expect(balance.balance == OpenCodeFixtures.decimal("29.61"))
+    }
 
-        #expect(member.budget == OpenCodeFixtures.decimal("75.25"))
-        #expect(member.spent == OpenCodeFixtures.decimal("12.5"))
+    /// No balance figure is no balance, never $0.
+    @Test func aBodyWithoutABalanceIsAPayloadError() async {
+        let stub = OpenCodeTestClient("opencode-malformed", json: #"{"billingMode":"prepaid"}"#)
+        do {
+            _ = try await stub.client.fetchBalance(credential: OpenCodeFixtures.testKey)
+            Issue.record("expected a payload error")
+        } catch OpenCodeAPIError.invalidPayload {
+            // expected
+        } catch {
+            Issue.record("unexpected \(error)")
+        }
     }
 
     // MARK: - The request
 
-    /// A key with Budgets › Write could change limits, so only GET is ever sent — and the key
+    /// A key with Billing › Write could change settings, so only GET is ever sent — and the key
     /// travels in the header alone, never in the URL.
-    @Test func itSendsOneGetToTheBudgetsEndpointWithABearerKey() async throws {
+    @Test func itSendsOneGetToTheBillingEndpointWithABearerKey() async throws {
         let stub = OpenCodeTestClient("opencode-request")
-        _ = try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey)
+        _ = try await stub.client.fetchBalance(credential: OpenCodeFixtures.testKey)
 
         let request = try #require(stub.recorded.first)
         #expect(stub.recorded.count == 1)
         #expect(request.httpMethod == "GET")
-        #expect(request.url?.absoluteString == "https://opencode.ai/console/api/v1/budgets/members")
+        #expect(request.url?.absoluteString == "https://opencode.ai/console/api/billing/status")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(OpenCodeFixtures.testKey)")
         #expect(request.url?.absoluteString.contains(OpenCodeFixtures.testKey) == false)
     }
@@ -79,7 +85,7 @@ struct OpenCodeAPIClientTests {
     @Test func theStoredCredentialIsUsedWithoutAnOverride() async throws {
         let stub = OpenCodeTestClient("opencode-stored")
         await stub.client.setCredential(OpenCodeFixtures.testKey)
-        _ = try await stub.client.fetchMemberBudgets()
+        _ = try await stub.client.fetchBalance()
 
         #expect(stub.recorded.first?.value(forHTTPHeaderField: "Authorization") == "Bearer \(OpenCodeFixtures.testKey)")
     }
@@ -87,7 +93,7 @@ struct OpenCodeAPIClientTests {
     @Test func noCredentialSendsNothing() async {
         let stub = OpenCodeTestClient("opencode-none")
         await #expect(throws: OpenCodeAPIError.noCredential) {
-            try await stub.client.fetchMemberBudgets()
+            try await stub.client.fetchBalance()
         }
         #expect(stub.recorded.isEmpty)
     }
@@ -97,17 +103,25 @@ struct OpenCodeAPIClientTests {
     @Test func statusCodesMapToErrors() async {
         let cases: [(Int, [String: String], OpenCodeAPIError)] = [
             (401, [:], .unauthorized),
-            (403, [:], .missingScope),
-            (404, [:], .invalidResponse(endpoint: OpenCodeAPIClient.budgetsPath, statusCode: 404)),
             (429, ["Retry-After": "30"], .rateLimited(retryAfter: 30)),
-            (500, [:], .invalidResponse(endpoint: OpenCodeAPIClient.budgetsPath, statusCode: 500))
+            (500, [:], .invalidResponse(endpoint: OpenCodeAPIClient.billingPath, statusCode: 500))
         ]
         for (status, headers, expected) in cases {
             let stub = OpenCodeTestClient("opencode-status-\(status)", status: status, json: "{}", headers: headers)
             await #expect(throws: expected) {
-                try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey)
+                try await stub.client.fetchBalance(credential: OpenCodeFixtures.testKey)
             }
         }
+    }
+
+    /// A workspace key (403 even with Full access, probed 2026-12-07) or a missing route is "no
+    /// balance here" — never an error that could blank the Go half.
+    @Test func aBalanceThatCannotBeReadIsNil() async throws {
+        let forbidden = OpenCodeTestClient("opencode-billing-403", status: 403, json: #"{"_tag":"Forbidden"}"#)
+        #expect(try await forbidden.client.fetchBalance(credential: OpenCodeFixtures.testKey) == nil)
+
+        let missing = OpenCodeTestClient("opencode-billing-404", status: 404, json: "{}")
+        #expect(try await missing.client.fetchBalance(credential: OpenCodeFixtures.testKey) == nil)
     }
 
     /// Only a refusal of the key itself is definitive; everything else backs off and keeps the
@@ -136,7 +150,7 @@ struct OpenCodeAPIClientTests {
     }
 
     /// A key without Usage, or a workspace without Go, is "no Go here" — never an error that could
-    /// blank the budget half.
+    /// blank the balance half.
     @Test func goUsageThatCannotBeReadIsNil() async throws {
         let forbidden = OpenCodeTestClient("opencode-go-403", status: 403, json: #"{"_tag":"Forbidden"}"#)
         #expect(try await forbidden.client.fetchGoUsage(credential: OpenCodeFixtures.testKey) == nil)
@@ -152,15 +166,4 @@ struct OpenCodeAPIClientTests {
         }
     }
 
-    @Test func aMalformedBodyIsAPayloadError() async {
-        let stub = OpenCodeTestClient("opencode-malformed", json: #"{"members":[]}"#)
-        do {
-            _ = try await stub.client.fetchMemberBudgets(credential: OpenCodeFixtures.testKey)
-            Issue.record("expected a payload error")
-        } catch OpenCodeAPIError.invalidPayload {
-            // expected
-        } catch {
-            Issue.record("unexpected \(error)")
-        }
-    }
 }

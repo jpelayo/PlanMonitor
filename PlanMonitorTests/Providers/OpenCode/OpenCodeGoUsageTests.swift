@@ -3,8 +3,8 @@ import Foundation
 import Testing
 @testable import PlanMonitor
 
-/// The Go subscription's three windows: decoding, the menu bar, the ring, the tint, and how a poll
-/// of two endpoints becomes one snapshot.
+/// The Go subscription's three windows and the credit balance: decoding, the menu bar, the ring, the
+/// tint, and how a poll of two endpoints becomes one snapshot.
 @Suite("OpenCode Go")
 struct OpenCodeGoUsageTests {
     private static let fetchedAt = Date(timeIntervalSince1970: 1_792_000_000)
@@ -48,8 +48,18 @@ struct OpenCodeGoUsageTests {
 
     // MARK: - Menu bar
 
-    private func text(_ display: OpenCodeMenuBarDisplay, _ go: OpenCodeGoUsage?, remaining: Bool = false) -> String? {
-        OpenCodeMenuBarDigits.resolve(display: display, go: go, showRemainingPercent: remaining).text
+    private func resolve(
+        _ display: OpenCodeMenuBarDisplay,
+        _ go: OpenCodeGoUsage?,
+        balance: OpenCodeBalance? = nil,
+        remaining: Bool = false,
+        style: CurrencyStyle = .default
+    ) -> OpenCodeMenuBarDigits.Resolved {
+        OpenCodeMenuBarDigits.resolve(display: display, go: go, balance: balance, showRemainingPercent: remaining, style: style)
+    }
+
+    private func text(_ display: OpenCodeMenuBarDisplay, _ go: OpenCodeGoUsage?, balance: OpenCodeBalance? = nil, remaining: Bool = false) -> String? {
+        resolve(display, go, balance: balance, remaining: remaining).text
     }
 
     @Test func eachChoiceReadsItsWindowInEitherSense() throws {
@@ -72,9 +82,9 @@ struct OpenCodeGoUsageTests {
         #expect(text(.goRolling, monthlyOnly) == "24%")
     }
 
-    @Test func noGoDrawsNothing() {
+    @Test func noFiguresDrawNothing() {
         for display in OpenCodeMenuBarDisplay.allCases {
-            let resolved = OpenCodeMenuBarDigits.resolve(display: display, go: nil, showRemainingPercent: false)
+            let resolved = resolve(display, nil)
             #expect(resolved.text == nil, "\(display.rawValue)")
             #expect(resolved.severityFraction == nil)
         }
@@ -82,8 +92,40 @@ struct OpenCodeGoUsageTests {
 
     @Test func severityIsTheUsedShareWhateverTheSense() throws {
         let go = try OpenCodeFixtures.go(OpenCodeFixtures.goUsageLimited)
-        let resolved = OpenCodeMenuBarDigits.resolve(display: .goWeekly, go: go, showRemainingPercent: true)
+        let resolved = resolve(.goWeekly, go, remaining: true)
         #expect(resolved.severityFraction == 0.61)
+    }
+
+    // MARK: - Menu bar: the balance
+
+    @Test func theBalanceChoiceShowsWholeUnitsInTheUsersStyle() throws {
+        let balance = OpenCodeFixtures.prepaid("29.61")
+        #expect(text(.balance, nil, balance: balance) == "29$")
+        #expect(resolve(.balance, nil, balance: balance, style: .codeBefore).text == "USD 29")
+        #expect(text(.balance, nil, balance: OpenCodeFixtures.prepaid("12345.67")) == "12.3k$")
+        #expect(resolve(.balance, nil, balance: balance).severityFraction == nil)
+        // No balance is nothing, never 0$, whatever Go says.
+        #expect(text(.balance, try OpenCodeFixtures.go(OpenCodeFixtures.goUsage)) == nil)
+    }
+
+    @Test func aSpentBalanceIsRedAndNeverNegative() {
+        let resolved = resolve(.balance, nil, balance: OpenCodeFixtures.prepaid("-0.40"))
+        #expect(resolved.text == "0$")
+        #expect(resolved.severityFraction == 1)
+    }
+
+    /// User decision 2026-10-22: a full Go window shows the balance, as long as there is some.
+    @Test func aFullWindowSwitchesToTheBalance() throws {
+        let limited = try OpenCodeFixtures.go(OpenCodeFixtures.goUsageLimited)   // 5-hour rate-limited
+        let balance = OpenCodeFixtures.prepaid("29.61")
+        #expect(text(.goRolling, limited, balance: balance) == "29$")
+        #expect(text(.goWeekly, limited, balance: balance) == "61%")              // not full
+        #expect(text(.goRolling, limited) == "100%")                               // no balance read
+        #expect(text(.goRolling, limited, balance: OpenCodeFixtures.prepaid("0")) == "100%")
+
+        // 100% counts as full whatever the status says.
+        let full = OpenCodeGoUsage(rolling: OpenCodeGoWindow(status: "ok", percent: 100, resetsAt: nil))
+        #expect(text(.goRolling, full, balance: balance) == "29$")
     }
 
     // MARK: - Ring and tint
@@ -98,12 +140,11 @@ struct OpenCodeGoUsageTests {
         #expect(OpenCodeRingSource.goWeekly.fill(for: .empty) == nil)
     }
 
-    /// The icon is the tightest of everything: a rate-limited Go window is red with the budget fine.
-    @Test func theIconTakesTheWorstOfGoAndBudget() throws {
-        var snapshot = OpenCodeSnapshot.assemble(
-            members: try OpenCodeFixtures.members(OpenCodeFixtures.docsExample),
+    /// The icon is the tightest Go window: a rate-limited one is red.
+    @Test func theIconTakesTheWorstGoWindow() throws {
+        var snapshot = OpenCodeSnapshot(
             go: try OpenCodeFixtures.go(OpenCodeFixtures.goUsageLimited),
-            selectedMemberID: nil,
+            balance: OpenCodeFixtures.prepaid("29.61"),
             fetchedAt: Self.fetchedAt
         )
         func tint() -> NSColor? {
@@ -112,6 +153,7 @@ struct OpenCodeGoUsageTests {
                 connectionState: .connected(keyPrefix: "oc_sk_0123456789ab"),
                 display: .goWeekly,
                 showRemainingPercent: false,
+                currencyStyle: .default,
                 ringFill: nil,
                 font: MenuBarLabel.defaultFont
             ).symbolTint
@@ -119,7 +161,7 @@ struct OpenCodeGoUsageTests {
         #expect(tint() == .systemRed)
 
         snapshot.go = OpenCodeGoUsage(rolling: OpenCodeGoWindow(usedPercent: 10, resetsAt: nil, isRateLimited: false))
-        #expect(tint() == .systemGreen)              // 10% of Go, 17% of the budget
+        #expect(tint() == .systemGreen)
     }
 
     // MARK: - Window lengths
@@ -142,70 +184,89 @@ struct OpenCodeGoUsageTests {
 
     // MARK: - One poll, two endpoints
 
-    private static let members = [
-        OpenCodeMemberBudget(userID: "u", email: "u@example.com", spent: 5, budget: 50, exceeded: false, resetsAt: nil, source: .custom)
-    ]
+    private static let balance = OpenCodeFixtures.prepaid("29.61")
 
     @Test func eitherHalfIsEnough() throws {
-        // No Go and no budgets: this key reads nothing at all.
-        let nothing = OpenCodePollOutcome.make(members: .failure(.missingScope), go: .success(nil), fetchedAt: Self.fetchedAt)
+        // No Go and no balance: this key reads nothing at all.
+        let nothing = OpenCodePollOutcome.make(balance: .success(nil), go: .success(nil), fetchedAt: Self.fetchedAt)
         #expect(nothing == .failure(.missingScope))
 
         let go = try #require(try OpenCodeFixtures.go(OpenCodeFixtures.goUsage))
-        let outcome = try OpenCodePollOutcome.make(members: .failure(.missingScope), go: .success(go), fetchedAt: Self.fetchedAt).get()
-        #expect(outcome.members == .unreadable)
-        #expect(outcome.go == .read(go))
+        let goOnly = try OpenCodePollOutcome.make(balance: .success(nil), go: .success(go), fetchedAt: Self.fetchedAt).get()
+        #expect(goOnly.balance == .unreadable)
+        #expect(goOnly.go == .read(go))
 
-        let budgetsOnly = try OpenCodePollOutcome.make(members: .success(Self.members), go: .success(nil), fetchedAt: Self.fetchedAt).get()
-        #expect(budgetsOnly.members == .read(Self.members))
-        #expect(budgetsOnly.go == .unreadable)
+        let balanceOnly = try OpenCodePollOutcome.make(balance: .success(Self.balance), go: .success(nil), fetchedAt: Self.fetchedAt).get()
+        #expect(balanceOnly.balance == .read(Self.balance))
+        #expect(balanceOnly.go == .unreadable)
     }
 
     @Test func aRefusedKeyIsDefinitiveFromEitherEndpoint() {
-        #expect(OpenCodePollOutcome.make(members: .success(Self.members), go: .failure(.unauthorized), fetchedAt: Self.fetchedAt) == .failure(.unauthorized))
-        #expect(OpenCodePollOutcome.make(members: .failure(.unauthorized), go: .success(nil), fetchedAt: Self.fetchedAt) == .failure(.unauthorized))
+        #expect(OpenCodePollOutcome.make(balance: .success(Self.balance), go: .failure(.unauthorized), fetchedAt: Self.fetchedAt) == .failure(.unauthorized))
+        #expect(OpenCodePollOutcome.make(balance: .failure(.unauthorized), go: .success(nil), fetchedAt: Self.fetchedAt) == .failure(.unauthorized))
     }
 
     @Test func nothingReadIsAFailedCycle() {
         let offline = OpenCodeAPIError.network("offline")
-        #expect(OpenCodePollOutcome.make(members: .failure(offline), go: .failure(offline), fetchedAt: Self.fetchedAt) == .failure(offline))
-        #expect(OpenCodePollOutcome.make(members: .failure(.missingScope), go: .failure(offline), fetchedAt: Self.fetchedAt) == .failure(offline))
+        #expect(OpenCodePollOutcome.make(balance: .failure(offline), go: .failure(offline), fetchedAt: Self.fetchedAt) == .failure(offline))
+        #expect(OpenCodePollOutcome.make(balance: .success(nil), go: .failure(offline), fetchedAt: Self.fetchedAt) == .failure(offline))
     }
 
     /// One endpoint failing never blanks the other: the half keeps what was on screen.
     @Test func aTransientHalfKeepsThePreviousFigures() throws {
         let go = try #require(try OpenCodeFixtures.go(OpenCodeFixtures.goUsage))
-        let previous = OpenCodeSnapshot.assemble(members: Self.members, go: go, selectedMemberID: nil, fetchedAt: Self.fetchedAt)
+        let previous = OpenCodeSnapshot(go: go, balance: Self.balance, fetchedAt: Self.fetchedAt)
         let later = Self.fetchedAt.addingTimeInterval(300)
 
-        let budgetsBlipped = OpenCodeSnapshot.merging(previous: previous, members: .unchanged, go: .read(go), selectedMemberID: nil, fetchedAt: later)
-        #expect(budgetsBlipped.budget == 50)
-        #expect(budgetsBlipped.go == go)
-        #expect(budgetsBlipped.fetchedAt == later)
+        let balanceBlipped = OpenCodeSnapshot.merging(previous: previous, balance: .unchanged, go: .read(go), fetchedAt: later)
+        #expect(balanceBlipped.balance == Self.balance)
+        #expect(balanceBlipped.go == go)
+        #expect(balanceBlipped.fetchedAt == later)
 
-        let goBlipped = OpenCodeSnapshot.merging(previous: previous, members: .read(Self.members), go: .unchanged, selectedMemberID: nil, fetchedAt: later)
+        let goBlipped = OpenCodeSnapshot.merging(previous: previous, balance: .read(Self.balance), go: .unchanged, fetchedAt: later)
         #expect(goBlipped.go == go)
 
-        let goGone = OpenCodeSnapshot.merging(previous: previous, members: .read(Self.members), go: .unreadable, selectedMemberID: nil, fetchedAt: later)
+        let goGone = OpenCodeSnapshot.merging(previous: previous, balance: .read(Self.balance), go: .unreadable, fetchedAt: later)
         #expect(goGone.go == nil)
 
-        let budgetsRefused = OpenCodeSnapshot.merging(previous: previous, members: .unreadable, go: .read(go), selectedMemberID: nil, fetchedAt: later)
-        #expect(!budgetsRefused.budgetsReadable)
-        #expect(!budgetsRefused.hasSpend)
-        #expect(budgetsRefused.go == go)
+        let balanceRefused = OpenCodeSnapshot.merging(previous: previous, balance: .unreadable, go: .read(go), fetchedAt: later)
+        #expect(balanceRefused.balance == nil)
+        #expect(balanceRefused.go == go)
     }
 
     // MARK: - Session time
 
+    /// Only counters that grow: the balance is a remaining figure and never feeds the tracker.
     @MainActor
-    @Test func goPercentagesAndSpendFeedTheSessionTracker() throws {
-        let snapshot = OpenCodeSnapshot.assemble(
-            members: Self.members,
+    @Test func onlyGoPercentagesFeedTheSessionTracker() throws {
+        let snapshot = OpenCodeSnapshot(
             go: try OpenCodeFixtures.go(OpenCodeFixtures.goUsageLimited),
-            selectedMemberID: nil,
+            balance: Self.balance,
             fetchedAt: Self.fetchedAt
         )
         let ids = OpenCodeViewModel.activitySignals(for: snapshot).map(\.id)
-        #expect(ids == ["goRolling", "goWeekly", "goMonthly", "spent"])
+        #expect(ids == ["goRolling", "goWeekly", "goMonthly"])
+    }
+
+    // MARK: - Grouped Balances row
+
+    @Test func theGroupedRowIsTheSpendableCreditWhenConnected() {
+        let snapshot = OpenCodeSnapshot(go: nil, balance: Self.balance, fetchedAt: Self.fetchedAt)
+        let lines = OpenCodeGroupedBalance.lines(snapshot: snapshot, connectionState: .connected(keyPrefix: "oc_sk_x"), style: .default)
+        #expect(lines.count == 1)
+        #expect(lines.first?.id == "opencode.credit")
+        #expect(lines.first?.amount == "29.61$")
+        #expect(lines.first?.critical == false)
+
+        let spent = OpenCodeSnapshot(go: nil, balance: OpenCodeFixtures.prepaid("0"), fetchedAt: Self.fetchedAt)
+        #expect(OpenCodeGroupedBalance.lines(snapshot: spent, connectionState: .connected(keyPrefix: "oc_sk_x"), style: .default).first?.critical == true)
+    }
+
+    /// No balance read, or a key that is not connected: no row (the section carries the buttons).
+    @Test func noGroupedRowWithoutAReadBalance() {
+        let withBalance = OpenCodeSnapshot(go: nil, balance: Self.balance, fetchedAt: Self.fetchedAt)
+        #expect(OpenCodeGroupedBalance.lines(snapshot: .empty, connectionState: .connected(keyPrefix: "oc_sk_x"), style: .default).isEmpty)
+        #expect(OpenCodeGroupedBalance.lines(snapshot: withBalance, connectionState: .disconnected, style: .default).isEmpty)
+        #expect(OpenCodeGroupedBalance.lines(snapshot: withBalance, connectionState: .invalidKey(keyPrefix: "oc_sk_x", reason: "r"), style: .default).isEmpty)
     }
 }
