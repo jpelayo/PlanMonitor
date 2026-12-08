@@ -145,6 +145,34 @@ nonisolated enum ServiceSnapshot {
     /// Over-use and under-use only (user request 2026-12-08): every sub_based window with a white
     /// line, split by which side of the line its bar is on. Over = used above expected, fastest first;
     /// under = below, most room first. A bar exactly on the line is neither.
+    /// MCP `get_weekly_pace` / `GET /v1/status/pace/weekly` (user request 2026-12-08: "just the pace"):
+    /// sub_based 7-day windows only — told by their length, so `7d`, `7d_opus`, `model_7d` and Google AI's
+    /// weekly buckets all count — as `{"over":{key:pace},"under":{key:pace}}`, nothing else. The key is
+    /// the provider id when it has one weekly window, `provider/window` when it has several.
+    static func weeklyPace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
+        var over: [(String, Double)] = []
+        var under: [(String, Double)] = []
+        for report in reports where report.billing == .sub && report.state == .connected {
+            let weekly = report.windows.filter { $0.duration == ServiceExportSupport.sevenDays }
+            for window in weekly {
+                let fraction = ServicePace.expectedFraction(window, now: now)
+                guard let fraction, let pace = ServicePace.pace(used: window.used, expectedFraction: fraction) else { continue }
+                let key = weekly.count == 1 ? report.id : "\(report.id)/\(window.id)"
+                if ServicePace.isOver(used: window.used, expectedFraction: fraction) {
+                    over.append((key, pace))
+                } else if window.used < fraction * 100 {
+                    under.append((key, pace))
+                }
+            }
+        }
+        over.sort { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+        under.sort { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0 < $1.0 }
+        let members: ([(String, Double)]) -> ServiceJSON = { rows in
+            .object(rows.map { ServiceJSON.Member(key: $0.0, value: .decimal($0.1, places: 2)) })
+        }
+        return .object([("over", members(over)), ("under", members(under))])
+    }
+
     static func pace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
         var over: [PaceRow] = []
         var under: [PaceRow] = []

@@ -115,6 +115,7 @@ nonisolated struct ServiceRouter: Sendable {
         if id == "sub" { return .json(ServiceSnapshot.sub(dataset.reports, now: dataset.now)) }
         if id == "payg" { return .json(ServiceSnapshot.payg(dataset.reports, now: dataset.now)) }
         if id == "pace" { return .json(ServiceSnapshot.pace(dataset.reports, now: dataset.now)) }
+        if id == "pace/weekly" { return .json(ServiceSnapshot.weeklyPace(dataset.reports, now: dataset.now)) }
         switch Self.lookup(id, in: dataset) {
         case .success(let report): return .json(ServiceSnapshot.one(report, now: dataset.now))
         case .failure(let code): return .error(404, code.rawValue)

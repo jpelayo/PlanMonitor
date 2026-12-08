@@ -69,7 +69,8 @@ nonisolated struct ServiceMCP: Sendable {
     but it stays sub_based) or payg_based (pay-as-you-go money only). \
     get_sub_usage returns sub_based providers only, get_payg_usage payg_based ones only; get_usage returns both in one call, \
     each provider tagged 'billing' (rank covers sub_based, paid covers payg_based). \
-    get_pace returns only over-use and under-use: every sub_based window with a pace line, split into over and under. \
+    get_pace returns only over-use and under-use: every sub_based window with a pace line, split into over and under; \
+    get_weekly_pace is just the weekly (7-day) pace per provider, split into over and under. \
     A window whose used is above its expected (the white pace line) is OVER-USED, however early in the window: \
     it is being used faster than it refills ('over': true; avail.over lists such windows). Below the line is under-used (room to spare). \
     Units: % of quota (used/left, integers), money (major units, 'cur'), Unix seconds. \
@@ -130,6 +131,7 @@ nonisolated struct ServiceMCP: Sendable {
                 ])),
             ]),
             noArguments("get_pace", "Over-use and under-use only: every sub_based window with a pace line, split into 'over' (used above the line: being used faster than it refills, worst first) and 'under' (below it: room to spare, most first). Rows follow paceKeys."),
+            noArguments("get_weekly_pace", "Just the weekly pace of each sub_based provider: {\"over\":{provider:pace},\"under\":{provider:pace}}. Over = above the pace line (over-used), worst first; under = below it, most room first. pace = used/expected; 1 is on the line. A provider with several weekly limits appears as provider/window."),
             usageTool("get_sub_usage", .sub, "Subscription (sub_based) providers only: quota windows, availability, the ranking across them, and any credit or extra usage their plan shows. Compact JSON. Optional 'provider' limits it to one."),
             usageTool("get_payg_usage", .payg, "Pay-as-you-go (payg_based) providers only: balances, spend and budgets. Compact JSON. Optional 'provider' limits it to one."),
             .object([
@@ -159,6 +161,9 @@ nonisolated struct ServiceMCP: Sendable {
         case "get_pace":
             let dataset = await data()
             return Self.result(id: id, Self.toolText(ServiceSnapshot.pace(dataset.reports, now: dataset.now)))
+        case "get_weekly_pace":
+            let dataset = await data()
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.weeklyPace(dataset.reports, now: dataset.now)))
         case "get_sub_usage":
             return await usage(id: id, arguments: arguments, billing: .sub)
         case "get_payg_usage":

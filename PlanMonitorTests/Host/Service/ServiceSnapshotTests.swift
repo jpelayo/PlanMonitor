@@ -131,6 +131,23 @@ struct ServiceSnapshotTests {
         #expect(windowJSON["over"] == .bool(true))
     }
 
+    /// `get_weekly_pace`: just the weekly pace — weekly windows only, provider ids as keys, several
+    /// weekly limits as provider/window, nothing else in the object.
+    @Test func weeklyPaceIsJustThePace() {
+        let week: TimeInterval = 7 * 86_400
+        func window(_ id: String, used: Double, hoursIn: Double, duration: TimeInterval) -> ServiceWindow {
+            ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(duration - hoursIn * 3600), duration: duration, marker: true)
+        }
+        let minimax = ServiceProviderReport(id: "minimax", state: .connected, windows: [
+            window("5h", used: 90, hoursIn: 1, duration: 5 * 3600), window("7d", used: 8, hoursIn: 6, duration: week),
+        ])
+        let claude = ServiceProviderReport(id: "claude", state: .connected, windows: [
+            window("7d", used: 20, hoursIn: 84, duration: week), window("7d_opus", used: 60, hoursIn: 84, duration: week),
+        ])
+        let json = ServiceSnapshot.weeklyPace([minimax, claude], now: now)
+        #expect(json.encoded == #"{"over":{"minimax":2.24,"claude/7d_opus":1.2},"under":{"claude/7d":0.4}}"#)
+    }
+
     @Test func everyProviderHasOneFixedBilling() {
         #expect(ProviderID.ids(.payg) == ["openrouter", "claudeapi"])
         #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencode", "googleai", "minimax"])
