@@ -128,6 +128,10 @@ struct GroupedSectionHeader: View {
     var isDemo = false
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    /// A second action beside the first (Codex's "By terminal", 2026-12-09). With both set, the two
+    /// buttons sit side by side at mini size; with it nil the header is exactly as before.
+    var secondaryActionTitle: String? = nil
+    var secondaryAction: (() -> Void)? = nil
     /// Settings › Grouped menu › Provider name size, set by `GroupedMenuBarView`.
     @Environment(\.groupedTitleSize) private var titleSize
     @Environment(\.openURL) private var openURL
@@ -171,8 +175,16 @@ struct GroupedSectionHeader: View {
                 .accessibilityLabel(alert.tooltip)
             }
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .controlSize(.small)
+                if let secondaryActionTitle, let secondaryAction {
+                    HStack(spacing: 4) {
+                        Button(actionTitle, action: action)
+                        Button(secondaryActionTitle, action: secondaryAction)
+                    }
+                    .controlSize(.mini)
+                } else {
+                    Button(actionTitle, action: action)
+                        .controlSize(.small)
+                }
             }
         }
     }

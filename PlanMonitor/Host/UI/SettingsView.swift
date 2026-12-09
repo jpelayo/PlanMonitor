@@ -290,6 +290,32 @@ struct SettingsView: View {
             signInWindow: .loginCodex,
             signOut: { await codexViewModel.logout() }
         )
+        // The terminal route (2026-12-09): the user's own Codex CLI through a helper script. It
+        // feeds the gauges while it works; the login above is the backup.
+        LabeledContent(String(localized: "Helper script")) {
+            switch codexViewModel.terminalScriptState {
+            case .installed: Text(String(localized: "Installed"))
+            case .outdated: Text(String(localized: "Outdated")).foregroundStyle(.orange)
+            case .notInstalled: Text(String(localized: "Not installed")).foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            Button(codexViewModel.terminalScriptState == .notInstalled
+                   ? String(localized: "Install script…")
+                   : String(localized: "Reinstall script…")) {
+                Task { await codexViewModel.installTerminalScript() }
+            }
+            Button(String(localized: "Show folder")) { CodexTerminalInstaller.showFolder() }
+            Button(String(localized: "Set up…")) { WindowRouter.shared.open(.setupCodexTerminal) }
+        }
+        .onAppear { codexViewModel.refreshTerminalScriptState() }
+        if codexViewModel.isConnected {
+            LabeledContent(String(localized: "In use")) {
+                Text(codexViewModel.usageSource == .terminal && codexViewModel.terminalConnected
+                     ? String(localized: "Terminal")
+                     : String(localized: "Login"))
+            }
+        }
     }
 
     @ViewBuilder

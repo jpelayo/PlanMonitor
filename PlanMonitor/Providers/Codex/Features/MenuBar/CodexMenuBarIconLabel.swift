@@ -11,14 +11,15 @@ import AppKit
 enum CodexMenuBarLabel {
     static func make(
         usageData: CodexUsageData,
-        authState: CodexAuthState,
+        isConnected: Bool,
         showRemainingPercent: Bool,
         usageDisplay: MenuBarUsageDisplay,
         ringSource: MenuBarRingSource,
         ringSense: MenuBarRingSense,
         font: NSFont
     ) -> MenuBarLabel {
-        let digits = authState.isAuthenticated
+        // Signed in on the web, or fed by the terminal route (2026-12-09).
+        let digits = isConnected
             ? resolveDigits(usageData: usageData, usageDisplay: usageDisplay, showRemainingPercent: showRemainingPercent)
             : MenuBarUsageDigits.Resolved(text: nil, severityUtilization: nil)
         let utilization = digits.severityUtilization

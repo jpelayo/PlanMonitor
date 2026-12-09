@@ -446,6 +446,24 @@
 "MiniMax key" = "MiniMax key";
 "MiniMax requests are paused until the limit resets." = "MiniMax requests are paused until the limit resets.";
 
+/* Codex: usage by terminal (2026-12-09) */
+"Get usage by login" = "Get usage by login";
+"Get usage by terminal" = "Get usage by terminal";
+"By login" = "By login";
+"By terminal" = "By terminal";
+"via Codex CLI" = "via Codex CLI";
+"In use" = "In use";
+"Terminal" = "Terminal";
+"Login" = "Login";
+"Get Codex usage by terminal" = "Get Codex usage by terminal";
+"PlanMonitor reads your Codex limits through the Codex command-line tool you're signed in to. Install adds a small helper so it can." = "PlanMonitor reads your Codex limits through the Codex command-line tool you're signed in to. Install adds a small helper so it can.";
+"Running codex…" = "Running codex…";
+"The codex command was not found. Install the Codex CLI." = "The codex command was not found. Install the Codex CLI.";
+"codex is not signed in. Run codex in Terminal and sign in." = "codex is not signed in. Run codex in Terminal and sign in.";
+"codex could not read your limits." = "codex could not read your limits.";
+"codex's reply has changed. Update PlanMonitor." = "codex's reply has changed. Update PlanMonitor.";
+"codex did not answer in time." = "codex did not answer in time.";
+
 /* Alibaba (2026-12-09) */
 "PlanMonitor for Alibaba" = "PlanMonitor for Alibaba";
 "Token Plan, read with bl" = "Token Plan, read with bl";

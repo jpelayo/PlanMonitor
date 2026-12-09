@@ -13,7 +13,7 @@ struct CodexMenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if viewModel.authState.isAuthenticated {
+            if viewModel.isConnected {
                 authenticatedContent
             } else {
                 unauthenticatedContent
@@ -39,9 +39,9 @@ struct CodexMenuBarView: View {
                     .clipShape(.capsule)
             }
 
-            if let email = viewModel.authState.email {
+            if let identity = identityLine {
                 HStack(spacing: 4) {
-                    Text(email)
+                    Text(identity)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if viewModel.isDemoMode {
@@ -261,7 +261,7 @@ struct CodexMenuBarView: View {
         }
         .padding()
 
-        if let error = viewModel.errorMessage {
+        if let error = viewModel.statusMessage {
             Divider()
             Text(error)
                 .font(.caption)
@@ -272,15 +272,37 @@ struct CodexMenuBarView: View {
 
         Divider()
 
-        SharedMenuFooter(
-            providers: providers,
-            preferences: preferences,
-            isRefreshing: viewModel.isLoading,
-            nextRefreshAt: viewModel.nextRefreshAt,
-            refreshAction: { await viewModel.refreshUsage() },
-            refreshEnabled: !viewModel.isDemoMode,
-            signOutAction: { await viewModel.logout() }
-        )
+        // Log out ends the web session; with only the terminal there is nothing to end.
+        if viewModel.authState.isAuthenticated {
+            SharedMenuFooter(
+                providers: providers,
+                preferences: preferences,
+                isRefreshing: viewModel.isLoading,
+                nextRefreshAt: viewModel.nextRefreshAt,
+                refreshAction: { await viewModel.refreshUsage() },
+                refreshEnabled: !viewModel.isDemoMode,
+                signOutAction: { await viewModel.logout() }
+            )
+        } else {
+            SharedMenuFooter(
+                providers: providers,
+                preferences: preferences,
+                isRefreshing: viewModel.isLoading,
+                nextRefreshAt: viewModel.nextRefreshAt,
+                refreshAction: { await viewModel.refreshUsage() },
+                refreshEnabled: !viewModel.isDemoMode
+            )
+        }
+    }
+
+    /// The line under the title: the web account, and "via Codex CLI" while the terminal feeds
+    /// the gauges.
+    private var identityLine: String? {
+        let email = viewModel.authState.email
+        guard viewModel.usageSource == .terminal, viewModel.terminalConnected else { return email }
+        let via = String(localized: "via Codex CLI")
+        guard let email, !email.isEmpty else { return via }
+        return "\(email) · \(via)"
     }
 
     @ViewBuilder
@@ -291,9 +313,24 @@ struct CodexMenuBarView: View {
                 fallbackSymbol: "ring.dashed",
                 title: String(localized: "Sign in to Codex"),
                 subtitle: String(localized: "Track your Codex usage from the menu bar"),
-                actionTitle: String(localized: "Sign In"),
+                actionTitle: String(localized: "Get usage by login"),
                 action: { WindowRouter.shared.open(.loginCodex) }
             )
+
+            // The second route: the user's own Codex CLI, through a helper script. Always shown —
+            // the sandbox cannot see a codex in the home folder; the setup window's test says.
+            Button(String(localized: "Get usage by terminal")) {
+                WindowRouter.shared.open(.setupCodexTerminal)
+            }
+            .buttonStyle(.bordered)
+
+            if let problem = viewModel.terminalSetupProblem {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let error = viewModel.errorMessage {
                 Text(error)

@@ -55,7 +55,11 @@ struct PlanTrackerApp: App {
 
         let globalPreferences = GlobalPreferences(defaults: defaults, readLoginItem: !launch.isIsolated)
         let claude = ClaudeUsageViewModel(secureStore: secureStore, defaults: defaults)
-        let codex = CodexUsageViewModel(secureStore: secureStore, defaults: defaults)
+        // Codex's "Get usage by terminal" route: a runner that never runs anything while isolated.
+        let codexTerminalRunner: any CodexTerminalRunning = launch.isIsolated
+            ? NullCodexTerminalRunner()
+            : UserUnixTaskCodexTerminalRunner()
+        let codex = CodexUsageViewModel(secureStore: secureStore, defaults: defaults, terminalRunner: codexTerminalRunner)
         let grok = GrokUsageViewModel(secureStore: secureStore, defaults: defaults)
         let openRouter = OpenRouterBudgetViewModel(secureStore: secureStore, defaults: defaults)
         let claudeAPI = ClaudePlatformViewModel(secureStore: secureStore, defaults: defaults)
@@ -176,6 +180,9 @@ struct PlanTrackerApp: App {
         router.register(.connectMiniMax) {
             AnyView(MiniMaxConnectKeyView(viewModel: miniMax))
         }
+        router.register(.setupCodexTerminal) {
+            AnyView(CodexTerminalSetupView(viewModel: codex))
+        }
         router.register(.setupAlibaba) {
             AnyView(AlibabaSetupView(viewModel: alibaba))
         }
@@ -200,7 +207,7 @@ struct PlanTrackerApp: App {
                 refresh: { await codex.refreshUsage() },
                 isRefreshing: { codex.isLoading },
                 nextRefreshAt: { codex.nextRefreshAt },
-                canRefresh: { codex.authState.isAuthenticated && !codex.isDemoMode },
+                canRefresh: { codex.isConnected && !codex.isDemoMode },
                 isDemo: { codex.isDemoMode },
                 balances: { [] }
             ),
@@ -332,7 +339,7 @@ struct PlanTrackerApp: App {
                     label: {
                         CodexMenuBarLabel.make(
                             usageData: codex.usageData,
-                            authState: codex.authState,
+                            isConnected: codex.isConnected,
                             showRemainingPercent: globalPreferences.showRemainingPercent,
                             usageDisplay: codex.menuBarText.usageDisplay,
                             ringSource: codex.menuBarText.ringSource,

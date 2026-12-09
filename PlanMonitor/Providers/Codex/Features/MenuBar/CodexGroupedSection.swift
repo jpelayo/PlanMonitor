@@ -7,7 +7,7 @@ struct CodexGroupedSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if viewModel.authState.isAuthenticated {
+            if viewModel.isConnected {
                 GroupedSectionHeader(
                     title: ProviderID.codex.displayName,
                     detail: viewModel.usageData.planTier.displayName,
@@ -16,11 +16,17 @@ struct CodexGroupedSection: View {
                 )
                 rows
             } else {
+                // Both routes, small and side by side (user decision, 2026-12-09).
                 GroupedSectionHeader(
                     title: ProviderID.codex.displayName,
-                    actionTitle: String(localized: "Sign In"),
-                    action: { WindowRouter.shared.open(.loginCodex) }
+                    actionTitle: String(localized: "By login"),
+                    action: { WindowRouter.shared.open(.loginCodex) },
+                    secondaryActionTitle: String(localized: "By terminal"),
+                    secondaryAction: { WindowRouter.shared.open(.setupCodexTerminal) }
                 )
+                if let problem = viewModel.terminalSetupProblem {
+                    GroupedSectionNote(text: problem, tint: .red)
+                }
                 if let error = viewModel.errorMessage {
                     GroupedSectionNote(text: error, tint: .red)
                 }
@@ -34,7 +40,7 @@ struct CodexGroupedSection: View {
         if !usage.hasUsageLimits {
             if viewModel.isLoading {
                 ProgressView().controlSize(.small)
-            } else if let error = viewModel.errorMessage {
+            } else if let error = viewModel.statusMessage {
                 GroupedSectionNote(text: error, tint: .red)
             } else {
                 GroupedSectionNote(text: String(localized: "No usage limits available"))
@@ -89,7 +95,7 @@ struct CodexGroupedSection: View {
                     color: colorForUtilization(used)
                 )
             }
-            if let error = viewModel.errorMessage {
+            if let error = viewModel.statusMessage {
                 GroupedSectionNote(text: error, tint: .red)
             }
         }

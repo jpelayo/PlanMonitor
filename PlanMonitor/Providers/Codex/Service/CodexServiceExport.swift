@@ -6,12 +6,14 @@ import Foundation
 /// model names. The account email (in `authState`) is never read.
 extension CodexUsageViewModel {
     func serviceReport(id: String) -> ServiceProviderReport {
-        let state: ServiceState
+        var state: ServiceState
         switch authState {
         case .authenticated: state = .connected
         case .unauthenticated: state = .signedOut
         case .unknown, .authenticating, .restoring: state = .connecting
         }
+        // The terminal route feeds the same figures without a web session (2026-12-09).
+        if state != .connected, terminalConnected { state = .connected }
         guard state == .connected else { return ServiceProviderReport(id: id, state: state) }
 
         let usage = usageData

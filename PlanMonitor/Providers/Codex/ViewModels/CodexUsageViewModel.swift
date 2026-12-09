@@ -17,7 +17,61 @@ final class CodexUsageViewModel {
     private(set) var isDemoMode = false
     private(set) var codexSystemStatus: CodexSystemStatus = .degraded
     private(set) var codexStatusSourceUpdatedAt: Date?
-    private(set) var nextRefreshAt: Date?
+
+    // MARK: Terminal route ("Get usage by terminal", 2026-12-09)
+    //
+    // Terminal first, web as backup (user decision): while the terminal script answers, it feeds
+    // the gauges and the web poller is paused — the web session is kept, never logged out. When the
+    // terminal fails and the web session is signed in, web polling resumes until the terminal
+    // answers again. With no script installed the web route runs exactly as before.
+
+    private(set) var terminalScriptState: CodexTerminalScriptState = .notInstalled
+    private(set) var terminalError: CodexTerminalError?
+    /// The terminal's last run succeeded.
+    private(set) var terminalHealthy = false
+    /// Which route supplied the figures on show.
+    private(set) var usageSource: CodexUsageSource = .web
+    /// The terminal setup window's "Test now" / install result line.
+    private(set) var terminalSetupMessage: String?
+    private var webPaused = false
+    private var webNextRefreshAt: Date?
+    private var terminalNextRefreshAt: Date?
+
+    /// The footer's countdown: whichever route is polling.
+    var nextRefreshAt: Date? {
+        if terminalHealthy || webPaused { return terminalNextRefreshAt }
+        return webNextRefreshAt ?? terminalNextRefreshAt
+    }
+
+    /// The terminal is what is feeding the gauges: its last run worked, or it failed only
+    /// transiently while its figures are still the ones shown.
+    var terminalConnected: Bool {
+        guard !isDemoMode else { return false }
+        if terminalHealthy { return true }
+        if let terminalError, terminalError.isTransient, usageSource == .terminal, usageData.hasUsageLimits { return true }
+        return false
+    }
+
+    /// Gauges, or the sign-in screen: signed in on the web, or fed by the terminal.
+    var isConnected: Bool {
+        authState.isAuthenticated || terminalConnected
+    }
+
+    /// The terminal's setup problem worth showing on the signed-out screen (codex missing, codex
+    /// signed out); nil for a plain missing script.
+    var terminalSetupProblem: String? {
+        guard let terminalError, terminalError.needsSetup, terminalError != .scriptMissing else { return nil }
+        return terminalError.message
+    }
+
+    /// The red line under the gauges: the web route's message, or the terminal's while it is the
+    /// source and the web is not backing it up.
+    var statusMessage: String? {
+        if usageSource == .terminal, !authState.isAuthenticated, let terminalError, terminalError.isTransient {
+            return terminalError.message
+        }
+        return errorMessage
+    }
 
     private let snapshotStore: PersistedUsageSnapshotStore
     private var isRecoveringAuth = false
@@ -33,6 +87,7 @@ final class CodexUsageViewModel {
         didSet {
             let seconds = TimeInterval(pollingIntervalMinutes * 60)
             Task { await pollingService.setPollingInterval(seconds) }
+            Task { await terminalPollingService.setInterval(seconds) }
         }
     }
 
@@ -60,6 +115,9 @@ final class CodexUsageViewModel {
     private let pollingService: CodexUsagePollingService
     private let cookieManager: CodexWebViewCookieManager
     private let codexStatusService: CodexStatusService
+    private let terminalRunner: any CodexTerminalRunning
+    private let terminalPollingService: CodexTerminalPollingService
+    private var terminalCallbacksInstalled = false
 
     private var identityTask: Task<Void, Never>?
     private var cookiePersistTask: Task<Void, Never>?
@@ -70,10 +128,14 @@ final class CodexUsageViewModel {
     init(
         secureStore: any SecureStore,
         defaults: UserDefaults = .standard,
-        apiClient: OpenAIAPIClient = OpenAIAPIClient()
+        apiClient: OpenAIAPIClient = OpenAIAPIClient(),
+        terminalRunner: any CodexTerminalRunning = NullCodexTerminalRunner(),
+        terminalCollectDelay: TimeInterval = CodexTerminalPollingService.collectDelay
     ) {
         self.defaults = defaults
         self.apiClient = apiClient
+        self.terminalRunner = terminalRunner
+        self.terminalPollingService = CodexTerminalPollingService(runner: terminalRunner, collectDelay: terminalCollectDelay)
         self.authService = CodexAuthenticationService(
             credentialStore: CodexCredentialStore(secureStore: secureStore),
             apiClient: apiClient,
@@ -113,16 +175,19 @@ final class CodexUsageViewModel {
                 },
                 onSchedule: { [weak self] date in
                     Task { @MainActor [weak self] in
-                        self?.nextRefreshAt = date
+                        self?.webNextRefreshAt = date
                     }
                 }
             )
         }
     }
 
-    private func apply(_ usage: CodexUsageData) {
+    private func apply(_ usage: CodexUsageData, source: CodexUsageSource = .web) {
         guard !isDemoMode else { return }
-        let usageChanged = usageData != usage
+        // A web reply that lands after the terminal took over is late: the terminal's figures win.
+        if source == .web, terminalHealthy { return }
+        let usageChanged = usageData != usage || usageSource != source
+        usageSource = source
         usageData = usage
         lastUpdated = Date()
         errorMessage = nil
@@ -140,9 +205,11 @@ final class CodexUsageViewModel {
         if usageChanged {
             persistUsageSnapshot()
         }
-        cookiePersistTask?.cancel()
-        cookiePersistTask = Task { [weak self] in
-            await self?.authService.persistCurrentSessionCookiesIfNeeded()
+        if source == .web {
+            cookiePersistTask?.cancel()
+            cookiePersistTask = Task { [weak self] in
+                await self?.authService.persistCurrentSessionCookiesIfNeeded()
+            }
         }
         statusTask?.cancel()
         statusTask = Task { [weak self] in
@@ -250,22 +317,35 @@ final class CodexUsageViewModel {
         await cookieManager.clearSessionCookies()
 
         authState = .unauthenticated
-        usageData = .empty
-        lastUpdated = nil
         errorMessage = nil
         isDemoMode = false
-        snapshotStore.clear()
+        webNextRefreshAt = nil
+        // Logging out ends the web session only; figures the terminal supplies stay.
+        if !terminalConnected {
+            usageData = .empty
+            lastUpdated = nil
+            snapshotStore.clear()
+        }
         CacheJanitor.cleanupTransientCaches(reason: "codex-logout")
     }
 
     func refreshUsage() async {
-        guard authState.isAuthenticated, !isDemoMode, !isLoading else { return }
+        guard isConnected || terminalScriptState != .notInstalled, !isDemoMode, !isLoading else { return }
         AppRuntimeState.recordBreadcrumb("provider-codex-manual-refresh")
         isLoading = true
-        await pollingService.fetchUsage(forceMetadataRefresh: true)
-        // The manual fetch just did this cycle's work, so restart the pending sleep: the next
-        // automatic poll is a full interval away and the footer countdown says so.
-        await pollingService.restartCycle()
+        if terminalScriptState != .notInstalled {
+            terminalScriptState = terminalRunner.scriptState()
+            await installTerminalCallbacksIfNeeded()
+            await terminalPollingService.refreshNow()
+            // The callbacks land on the main actor after the run; let them before deciding.
+            await Task.yield()
+        }
+        if authState.isAuthenticated, !terminalHealthy {
+            await pollingService.fetchUsage(forceMetadataRefresh: true)
+            // The manual fetch just did this cycle's work, so restart the pending sleep: the next
+            // automatic poll is a full interval away and the footer countdown says so.
+            await pollingService.restartCycle()
+        }
         await refreshCodexStatus(force: true)
         isLoading = false
     }
@@ -273,15 +353,128 @@ final class CodexUsageViewModel {
     func suspend() async {
         cancelBackgroundWork()
         await pollingService.stopPolling()
-        nextRefreshAt = nil
+        await terminalPollingService.stop()
+        webNextRefreshAt = nil
+        terminalNextRefreshAt = nil
     }
 
     func resume() async {
         guard !isDemoMode else { return }
+        await startTerminalIfInstalled()
         if authState.isAuthenticated {
             await startPolling()
         } else {
             await checkAuthentication()
+        }
+    }
+
+    // MARK: - Terminal route
+
+    /// Starts the terminal poller when the script is there and it is not already running.
+    private func startTerminalIfInstalled() async {
+        terminalScriptState = terminalRunner.scriptState()
+        guard terminalScriptState != .notInstalled, !isDemoMode else { return }
+        guard await !terminalPollingService.isRunning else { return }
+        AppRuntimeState.recordBreadcrumb("provider-codex-terminal-poll-start")
+        await installTerminalCallbacksIfNeeded()
+        await terminalPollingService.setInterval(TimeInterval(pollingIntervalMinutes * 60))
+        await terminalPollingService.start()
+    }
+
+    /// Awaited before the first run, so no reply can arrive before anyone listens.
+    private func installTerminalCallbacksIfNeeded() async {
+        guard !terminalCallbacksInstalled else { return }
+        terminalCallbacksInstalled = true
+        await terminalPollingService.setCallbacks(
+            onUpdate: { [weak self] usage in
+                Task { @MainActor [weak self] in
+                    self?.applyTerminal(usage)
+                }
+            },
+            onError: { [weak self] error in
+                Task { @MainActor [weak self] in
+                    self?.applyTerminal(error)
+                }
+            },
+            onSchedule: { [weak self] date in
+                Task { @MainActor [weak self] in
+                    self?.terminalNextRefreshAt = date
+                }
+            }
+        )
+    }
+
+    private func applyTerminal(_ usage: CodexUsageData) {
+        guard !isDemoMode else { return }
+        terminalError = nil
+        terminalHealthy = true
+        terminalScriptState = terminalRunner.scriptState()
+        if !webPaused {
+            // Terminal first: the web poller rests while the terminal answers. The session stays.
+            webPaused = true
+            webNextRefreshAt = nil
+            Task { [pollingService] in await pollingService.stopPolling() }
+        }
+        apply(usage, source: .terminal)
+    }
+
+    private func applyTerminal(_ error: CodexTerminalError) {
+        guard !isDemoMode else { return }
+        terminalError = error
+        terminalHealthy = false
+        if error == .scriptMissing { terminalScriptState = .notInstalled }
+        AppRuntimeState.recordBreadcrumb("provider-codex-terminal-run-failed")
+        if webPaused {
+            // Web as backup: resume it, which fetches at once, until the terminal answers again.
+            webPaused = false
+            if authState.isAuthenticated {
+                Task { [weak self] in await self?.startPolling() }
+            }
+        }
+    }
+
+    /// The Save dialog, then an immediate run so the user sees whether it works.
+    func installTerminalScript() async {
+        switch CodexTerminalInstaller.install() {
+        case .installed:
+            AppRuntimeState.recordBreadcrumb("provider-codex-terminal-script-installed")
+            terminalScriptState = terminalRunner.scriptState()
+            await testTerminal()
+        case .cancelled:
+            break
+        case .wrongFolder:
+            terminalSetupMessage = String(localized: "Save the script in the folder the dialog opens, with its own name.")
+        case .failed(let reason):
+            terminalSetupMessage = reason
+        }
+    }
+
+    /// Runs the script now, as the setup window's "Test now", and starts the terminal poller.
+    func testTerminal() async {
+        guard !isDemoMode else { return }
+        terminalSetupMessage = String(localized: "Running codex…")
+        terminalScriptState = terminalRunner.scriptState()
+        await installTerminalCallbacksIfNeeded()
+        await terminalPollingService.refreshNow()
+        await Task.yield()
+        await startTerminalIfInstalled()
+        if let terminalError {
+            terminalSetupMessage = terminalError.message
+        } else {
+            let count = [
+                usageData.fiveHourUtilization, usageData.sevenDayUtilization,
+                usageData.sevenDayOpusUtilization, usageData.sevenDaySonnetUtilization
+            ].compactMap { $0 }.count
+            terminalSetupMessage = String(localized: "Working: \(count) limits read.")
+        }
+    }
+
+    /// Re-reads the script's state (Settings, the setup window) and starts the poller if the
+    /// script has appeared.
+    func refreshTerminalScriptState() {
+        terminalScriptState = terminalRunner.scriptState()
+        if terminalScriptState != .notInstalled {
+            Task { [weak self] in await self?.startTerminalIfInstalled() }
         }
     }
 
@@ -299,6 +492,12 @@ final class CodexUsageViewModel {
     }
 
     private func startPolling() async {
+        // Terminal first: while it answers, the web poller stays paused (the session is kept).
+        if terminalHealthy {
+            webPaused = true
+            await refreshCodexStatus(force: true)
+            return
+        }
         AppRuntimeState.recordBreadcrumb("provider-codex-poll-start")
         let interval = TimeInterval(pollingIntervalMinutes * 60)
         await pollingService.setPollingInterval(interval)
@@ -430,9 +629,9 @@ final class CodexUsageViewModel {
             // on-disk snapshot stay until the user signs out or in again, as for Claude-API.
             AppRuntimeState.recordBreadcrumb("provider-codex-auth-recovery-rejected")
             await pollingService.stopPolling()
-            nextRefreshAt = nil
+            webNextRefreshAt = nil
             authState = .unauthenticated
-            usageData = .empty
+            if !terminalConnected { usageData = .empty }
             errorMessage = apiError.errorDescription
         case .inconclusive:
             AppRuntimeState.recordBreadcrumb("provider-codex-auth-recovery-failed")
@@ -557,7 +756,10 @@ extension CodexUsageViewModel: DemoCapable {
         isDemoMode = true
         cancelBackgroundWork()
         Task { await pollingService.stopPolling() }
-        nextRefreshAt = nil
+        Task { [terminalPollingService] in await terminalPollingService.stop() }
+        webNextRefreshAt = nil
+        terminalNextRefreshAt = nil
+        usageSource = .web
         authState = .authenticated(email: "demo@example.com")
 
         let now = Date()
