@@ -150,7 +150,7 @@ struct ServiceSnapshotTests {
 
     @Test func everyProviderHasOneFixedBilling() {
         #expect(ProviderID.ids(.payg) == ["openrouter", "claudeapi"])
-        #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencode", "googleai", "minimax"])
+        #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencode", "googleai", "minimax", "alibaba"])
     }
 
     @Test func rankRowsKeepTheirShapeWithNull() {

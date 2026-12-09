@@ -12,6 +12,7 @@ final class ServiceReportCollector {
     private let openCode: OpenCodeViewModel
     private let googleAI: GoogleAIViewModel
     private let miniMax: MiniMaxViewModel
+    private let alibaba: AlibabaViewModel
 
     init(
         providers: EnabledProviders,
@@ -22,7 +23,8 @@ final class ServiceReportCollector {
         claudeAPI: ClaudePlatformViewModel,
         openCode: OpenCodeViewModel,
         googleAI: GoogleAIViewModel,
-        miniMax: MiniMaxViewModel
+        miniMax: MiniMaxViewModel,
+        alibaba: AlibabaViewModel
     ) {
         self.providers = providers
         self.claude = claude
@@ -33,6 +35,7 @@ final class ServiceReportCollector {
         self.openCode = openCode
         self.googleAI = googleAI
         self.miniMax = miniMax
+        self.alibaba = alibaba
     }
 
     func dataset(now: Date = Date()) -> ServiceDataset {
@@ -51,6 +54,7 @@ final class ServiceReportCollector {
         case .opencode: return openCode.serviceReport(id: id)
         case .googleai: return googleAI.serviceReport(id: id)
         case .minimax: return miniMax.serviceReport(id: id)
+        case .alibaba: return alibaba.serviceReport(id: id)
         }
     }
 

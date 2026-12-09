@@ -14,6 +14,9 @@ nonisolated enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendab
     case googleai
     /// MiniMax: the Token Plan's 5-hour and weekly windows, read with a pasted Token Plan key.
     case minimax
+    /// Alibaba: the Model Studio Token Plan, read by running the user's own `bl` through a
+    /// user-installed script, as Google AI runs `agy`.
+    case alibaba
 
     var id: String { rawValue }
 
@@ -27,6 +30,7 @@ nonisolated enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendab
         case .opencode: "OpenCode"
         case .googleai: "Google AI"
         case .minimax: "MiniMax"
+        case .alibaba: "Alibaba"
         }
     }
 }

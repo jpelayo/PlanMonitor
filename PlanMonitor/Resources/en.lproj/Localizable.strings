@@ -161,7 +161,7 @@
 "Track your Codex usage from the menu bar" = "Track your ChatGPT / Codex usage from the menu bar";
 "Connected as" = "Connected as";
 "Remove management key" = "Remove management key";
-"PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them.";
+"PlanMonitor is an independent tool for use with Alibaba, Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them." = "PlanMonitor is an independent tool for use with Alibaba, Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them.";
 "Extra Credits" = "Extra Credits";
 "Extra usage credits" = "Extra usage credits";
 "Auto top-up is on" = "Auto top-up is on";
@@ -445,3 +445,19 @@
 "MiniMax changed its response format: %@" = "MiniMax changed its response format: %@";
 "MiniMax key" = "MiniMax key";
 "MiniMax requests are paused until the limit resets." = "MiniMax requests are paused until the limit resets.";
+
+/* Alibaba (2026-12-09) */
+"PlanMonitor for Alibaba" = "PlanMonitor for Alibaba";
+"Token Plan, read with bl" = "Token Plan, read with bl";
+"Set up Alibaba" = "Set up Alibaba";
+"Shows your Token Plan usage using the bl command. A small helper script is needed." = "Shows your Token Plan usage using the bl command. A small helper script is needed.";
+"PlanMonitor reads your Token Plan usage through Model Studio's bl command. Install adds a small helper so it can." = "PlanMonitor reads your Token Plan usage through Model Studio's bl command. Install adds a small helper so it can.";
+"Running bl…" = "Running bl…";
+"%@ credits" = "%@ credits";
+"The bl command was not found. Install Model Studio's CLI: npm install -g bailian-cli" = "The bl command was not found. Install Model Studio's CLI: npm install -g bailian-cli";
+"Node.js was not found. bl needs it." = "Node.js was not found. bl needs it.";
+"bl is not signed in. In Terminal, run: bl auth login --oauth" = "bl is not signed in. In Terminal, run: bl auth login --oauth";
+"No Token Plan on this account." = "No Token Plan on this account.";
+"bl could not read your usage." = "bl could not read your usage.";
+"bl's usage reply has changed. Update PlanMonitor." = "bl's usage reply has changed. Update PlanMonitor.";
+"bl did not answer in time." = "bl did not answer in time.";

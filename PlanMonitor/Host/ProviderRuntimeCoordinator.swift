@@ -22,7 +22,8 @@ final class ProviderRuntimeCoordinator {
         claudeAPI: ClaudePlatformViewModel,
         openCode: OpenCodeViewModel,
         googleAI: GoogleAIViewModel,
-        miniMax: MiniMaxViewModel
+        miniMax: MiniMaxViewModel,
+        alibaba: AlibabaViewModel
     ) {
         self.runtimes = [
             .claude: claude,
@@ -32,7 +33,8 @@ final class ProviderRuntimeCoordinator {
             .claudeapi: claudeAPI,
             .opencode: openCode,
             .googleai: googleAI,
-            .minimax: miniMax
+            .minimax: miniMax,
+            .alibaba: alibaba
         ]
         startMemoryPressureObservation()
     }

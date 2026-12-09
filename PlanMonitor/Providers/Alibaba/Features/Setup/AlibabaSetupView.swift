@@ -1,0 +1,59 @@
+import AppKit
+import SwiftUI
+
+/// "Set up Alibaba": one sentence, the result line, and two buttons — Test now and Install.
+/// `GoogleAISetupView`'s layout: Install opens the Save dialog already in the right folder and tests
+/// right after; the result line says what's missing (bl, node, bl's sign-in, the plan), if anything.
+struct AlibabaSetupView: View {
+    @Bindable var viewModel: AlibabaViewModel
+    @State private var isWorking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Set up Alibaba").font(.title2.bold())
+
+            Text("PlanMonitor reads your Token Plan usage through Model Studio's bl command. Install adds a small helper so it can.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(viewModel.setupMessage ?? scriptStateText)
+                .font(.caption)
+                .foregroundStyle(viewModel.setupMessage != nil && viewModel.lastError != nil ? Color.red : Color.secondary)
+                // Three lines reserved: the window is sized once (WindowRouter, crash 2026-12-07).
+                .lineLimit(3, reservesSpace: true)
+
+            HStack {
+                Spacer()
+                Button(String(localized: "Test now")) {
+                    Task { isWorking = true; await viewModel.testNow(); isWorking = false }
+                }
+                .disabled(viewModel.scriptState == .notInstalled || isWorking)
+                Button(installTitle) {
+                    Task { isWorking = true; await viewModel.installScript(); isWorking = false }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isWorking)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .onAppear {
+            viewModel.refreshScriptState()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private var installTitle: String {
+        viewModel.scriptState == .notInstalled
+            ? String(localized: "Install script…")
+            : String(localized: "Reinstall script…")
+    }
+
+    private var scriptStateText: String {
+        switch viewModel.scriptState {
+        case .installed: String(localized: "Installed")
+        case .outdated: String(localized: "Outdated")
+        case .notInstalled: String(localized: "Not installed")
+        }
+    }
+}

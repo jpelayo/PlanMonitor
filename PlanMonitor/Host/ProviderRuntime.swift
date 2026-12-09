@@ -66,3 +66,10 @@ extension MiniMaxViewModel: ProviderRuntime {
     func disable() async { await suspend() }
     func refresh() async { await refreshUsage() }
 }
+
+extension AlibabaViewModel: ProviderRuntime {
+    var providerID: ProviderID { .alibaba }
+    func enable() async { await resume() }
+    func disable() async { await suspend() }
+    func refresh() async { await refreshUsage() }
+}

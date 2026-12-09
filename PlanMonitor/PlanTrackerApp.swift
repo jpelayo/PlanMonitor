@@ -9,7 +9,7 @@ import AppKit
 import os
 import SwiftUI
 
-/// The SwiftUI app owns only the Settings scene. The eight menu-bar items are AppKit
+/// The SwiftUI app owns only the Settings scene. The nine menu-bar items are AppKit
 /// `NSStatusItem`s (see `StatusItemController`) so their digits are real, adaptive text; the
 /// sign-in and connect windows are `NSWindow`s hosted through `WindowRouter`.
 @main
@@ -23,6 +23,7 @@ struct PlanTrackerApp: App {
     @State private var openCodeViewModel: OpenCodeViewModel
     @State private var googleAIViewModel: GoogleAIViewModel
     @State private var miniMaxViewModel: MiniMaxViewModel
+    @State private var alibabaViewModel: AlibabaViewModel
     @State private var enabledProviders: EnabledProviders
     @State private var preferences: GlobalPreferences
     @State private var statusItems: StatusItemController
@@ -65,12 +66,17 @@ struct PlanTrackerApp: App {
             : UserUnixTaskGoogleAIRunner()
         let googleAI = GoogleAIViewModel(defaults: defaults, runner: googleAIRunner)
         let miniMax = MiniMaxViewModel(secureStore: secureStore, defaults: defaults)
+        // Isolated: the same — a runner that never runs the user's `bl`.
+        let alibabaRunner: any AlibabaScriptRunning = launch.isIsolated
+            ? NullAlibabaScriptRunner()
+            : UserUnixTaskAlibabaRunner()
+        let alibaba = AlibabaViewModel(defaults: defaults, runner: alibabaRunner)
         let enabled = EnabledProviders(defaults: groupDefaults)
         // The Service (plan: Service): read-only HTTP + MCP over what the view models already hold.
         // Isolated (test host, UI tests) it never listens.
         let collector = ServiceReportCollector(
             providers: enabled, claude: claude, codex: codex, grok: grok, openRouter: openRouter,
-            claudeAPI: claudeAPI, openCode: openCode, googleAI: googleAI, miniMax: miniMax
+            claudeAPI: claudeAPI, openCode: openCode, googleAI: googleAI, miniMax: miniMax, alibaba: alibaba
         )
         let servicePreferences = ServicePreferences(defaults: defaults)
         let service = ServiceController(
@@ -88,13 +94,14 @@ struct PlanTrackerApp: App {
             claudeAPI: claudeAPI,
             openCode: openCode,
             googleAI: googleAI,
-            miniMax: miniMax
+            miniMax: miniMax,
+            alibaba: alibaba
         )
         let reviewer = ReviewerMode(
             providers: enabled,
             runtimes: [
                 .claude: claude, .codex: codex, .grok: grok, .openrouter: openRouter, .claudeapi: claudeAPI,
-                .opencode: openCode, .googleai: googleAI, .minimax: miniMax
+                .opencode: openCode, .googleai: googleAI, .minimax: miniMax, .alibaba: alibaba
             ]
         )
 
@@ -109,6 +116,7 @@ struct PlanTrackerApp: App {
                 openCode.pollingIntervalMinutes = minutes
                 googleAI.pollingIntervalMinutes = minutes
                 miniMax.pollingIntervalMinutes = minutes
+                alibaba.pollingIntervalMinutes = minutes
             case .percentageMode(let showRemaining):
                 // The money providers sit this out: their indicators read each in its own sense
                 // (credit as remaining, spend as used), so one global switch would misreport.
@@ -131,6 +139,7 @@ struct PlanTrackerApp: App {
         _openCodeViewModel = State(initialValue: openCode)
         _googleAIViewModel = State(initialValue: googleAI)
         _miniMaxViewModel = State(initialValue: miniMax)
+        _alibabaViewModel = State(initialValue: alibaba)
         _enabledProviders = State(initialValue: enabled)
         _preferences = State(initialValue: globalPreferences)
         _service = State(initialValue: service)
@@ -166,6 +175,9 @@ struct PlanTrackerApp: App {
         }
         router.register(.connectMiniMax) {
             AnyView(MiniMaxConnectKeyView(viewModel: miniMax))
+        }
+        router.register(.setupAlibaba) {
+            AnyView(AlibabaSetupView(viewModel: alibaba))
         }
 
         // The grouped dropdown's view of each provider, from the same view models: its compact
@@ -274,6 +286,16 @@ struct PlanTrackerApp: App {
                     return !miniMax.isDemoMode
                 },
                 isDemo: { miniMax.isDemoMode },
+                balances: { [] }
+            ),
+            GroupedMenuEntry(
+                id: .alibaba,
+                section: { AnyView(AlibabaGroupedSection(viewModel: alibaba)) },
+                refresh: { await alibaba.refreshUsage() },
+                isRefreshing: { alibaba.isLoading },
+                nextRefreshAt: { alibaba.nextRefreshAt },
+                canRefresh: { !alibaba.needsSetup && !alibaba.isDemoMode },
+                isDemo: { alibaba.isDemoMode },
                 balances: { [] }
             )
         ]
@@ -419,6 +441,21 @@ struct PlanTrackerApp: App {
                     content: {
                         AnyView(MiniMaxMenuBarView(viewModel: miniMax, providers: enabled, preferences: globalPreferences))
                     }
+                ),
+                .init(
+                    id: .alibaba,
+                    label: {
+                        // Its percentage follows the global remaining/used switch, as Google AI's does.
+                        AlibabaMenuBarLabel.make(
+                            usage: alibaba.usage,
+                            showsUsage: alibaba.showsUsage,
+                            showRemainingPercent: globalPreferences.showRemainingPercent,
+                            font: alibaba.menuBarText.font
+                        )
+                    },
+                    content: {
+                        AnyView(AlibabaMenuBarView(viewModel: alibaba, providers: enabled, preferences: globalPreferences))
+                    }
                 )
             ],
             enabledProviders: enabled,
@@ -475,6 +512,7 @@ struct PlanTrackerApp: App {
                 openCodeViewModel: openCodeViewModel,
                 googleAIViewModel: googleAIViewModel,
                 miniMaxViewModel: miniMaxViewModel,
+                alibabaViewModel: alibabaViewModel,
                 providers: enabledProviders,
                 preferences: preferences,
                 service: service,

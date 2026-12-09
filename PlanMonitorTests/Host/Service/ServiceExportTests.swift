@@ -22,13 +22,15 @@ struct ServiceExportTests {
             let openCode = OpenCodeViewModel(secureStore: store, defaults: defaults)
             let googleAI = GoogleAIViewModel(defaults: defaults, runner: FakeGoogleAIRunner())
             let miniMax = MiniMaxViewModel(secureStore: store, defaults: defaults)
+            let alibaba = AlibabaViewModel(defaults: defaults, runner: FakeAlibabaRunner())
             let enabled = EnabledProviders(defaults: defaults)
             for provider in ProviderID.allCases { enabled.set(provider, enabled: true) }
             claude.enterDemo(); codex.enterDemo(); grok.enterDemo(); openRouter.enterDemo()
             claudeAPI.enterDemo(); openCode.enterDemo(); googleAI.enterDemo(); miniMax.enterDemo()
+            alibaba.enterDemo()
             let collector = ServiceReportCollector(
                 providers: enabled, claude: claude, codex: codex, grok: grok, openRouter: openRouter,
-                claudeAPI: claudeAPI, openCode: openCode, googleAI: googleAI, miniMax: miniMax
+                claudeAPI: claudeAPI, openCode: openCode, googleAI: googleAI, miniMax: miniMax, alibaba: alibaba
             )
             try await body(collector)
         }
@@ -111,7 +113,8 @@ struct ServiceExportTests {
                 claudeAPI: ClaudePlatformViewModel(secureStore: store, defaults: defaults),
                 openCode: OpenCodeViewModel(secureStore: store, defaults: defaults),
                 googleAI: GoogleAIViewModel(defaults: defaults, runner: FakeGoogleAIRunner()),
-                miniMax: MiniMaxViewModel(secureStore: store, defaults: defaults)
+                miniMax: MiniMaxViewModel(secureStore: store, defaults: defaults),
+                alibaba: AlibabaViewModel(defaults: defaults, runner: FakeAlibabaRunner())
             )
             #expect(collector.dataset().reports.map(\.id) == ["claude"])
         }

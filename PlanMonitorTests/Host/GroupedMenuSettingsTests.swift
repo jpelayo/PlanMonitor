@@ -22,15 +22,15 @@ struct GroupedMenuSettingsTests {
     }
 
     @Test func aStoredOrderIsKept() {
-        let custom: [ProviderID] = [.codex, .opencode, .claude, .minimax, .googleai, .claudeapi, .grok, .openrouter]
+        let custom: [ProviderID] = [.codex, .opencode, .alibaba, .claude, .minimax, .googleai, .claudeapi, .grok, .openrouter]
         #expect(GroupedMenuOrder.repaired(custom.map(\.rawValue)) == custom)
     }
 
     @Test func aProviderMissingFromStorageLandsLast() {
         let stored = ["codex", "claude", "grok", "openrouter", "claudeapi"]
-        // Every provider missing from storage lands last, in declaration order — Google AI and
-        // MiniMax, added after this order was saved, included.
-        #expect(GroupedMenuOrder.repaired(stored) == [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax])
+        // Every provider missing from storage lands last, in declaration order — Google AI,
+        // MiniMax and Alibaba, added after this order was saved, included.
+        #expect(GroupedMenuOrder.repaired(stored) == [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax, .alibaba])
     }
 
     @Test func unknownAndRepeatedIdsAreSkipped() {
@@ -66,12 +66,12 @@ struct GroupedMenuSettingsTests {
             let first = GlobalPreferences(defaults: defaults, readLoginItem: false)
             first.groupedTitleSize = .huge
             first.groupedAmountSize = .big
-            first.groupedOrder = [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax]
+            first.groupedOrder = [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax, .alibaba]
 
             let second = GlobalPreferences(defaults: defaults, readLoginItem: false)
             #expect(second.groupedTitleSize == .huge)
             #expect(second.groupedAmountSize == .big)
-            #expect(second.groupedOrder == [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax])
+            #expect(second.groupedOrder == [.codex, .claude, .grok, .openrouter, .claudeapi, .opencode, .googleai, .minimax, .alibaba])
         }
     }
 }

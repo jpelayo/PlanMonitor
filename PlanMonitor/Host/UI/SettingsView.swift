@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Bindable var openCodeViewModel: OpenCodeViewModel
     @Bindable var googleAIViewModel: GoogleAIViewModel
     @Bindable var miniMaxViewModel: MiniMaxViewModel
+    @Bindable var alibabaViewModel: AlibabaViewModel
     @Bindable var providers: EnabledProviders
     @Bindable var preferences: GlobalPreferences
     let service: ServiceController
@@ -155,6 +156,7 @@ struct SettingsView: View {
                 case .provider(.opencode): openCodeControls
                 case .provider(.googleai): googleAIControls
                 case .provider(.minimax): miniMaxControls
+                case .provider(.alibaba): alibabaControls
                 case .grouped: groupedMenuControls
                 }
             } header: {
@@ -178,7 +180,7 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent(String(localized: "About")) {
-                    Text(String(localized: "PlanMonitor is an independent tool for use with Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them."))
+                    Text(String(localized: "PlanMonitor is an independent tool for use with Alibaba, Claude, Claude Platform, Codex, Google AI, Grok, MiniMax, OpenCode, and OpenRouter. It is not affiliated with the vendors nor endorsed by them."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
@@ -547,6 +549,31 @@ struct SettingsView: View {
             Button(String(localized: "Set up…")) { WindowRouter.shared.open(.setupGoogleAI) }
         }
         .onAppear { googleAIViewModel.refreshScriptState() }
+    }
+
+    /// Alibaba, like Google AI, has no account to show: the user's own `bl` keeps its sign-in.
+    /// What it needs is the helper script. Its percentage follows the global "Show percentage".
+    @ViewBuilder
+    private var alibabaControls: some View {
+        SessionTrackingControls(preferences: alibabaViewModel.sessionPreferences)
+        MenuBarTextControls(preferences: alibabaViewModel.menuBarText)
+        LabeledContent(String(localized: "Helper script")) {
+            switch alibabaViewModel.scriptState {
+            case .installed: Text(String(localized: "Installed"))
+            case .outdated: Text(String(localized: "Outdated")).foregroundStyle(.orange)
+            case .notInstalled: Text(String(localized: "Not installed")).foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            Button(alibabaViewModel.scriptState == .notInstalled
+                   ? String(localized: "Install script…")
+                   : String(localized: "Reinstall script…")) {
+                Task { await alibabaViewModel.installScript() }
+            }
+            Button(String(localized: "Show folder")) { AlibabaScriptInstaller.showFolder() }
+            Button(String(localized: "Set up…")) { WindowRouter.shared.open(.setupAlibaba) }
+        }
+        .onAppear { alibabaViewModel.refreshScriptState() }
     }
 
     /// The money providers' currency choice — one control, so all read the same.

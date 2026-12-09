@@ -91,7 +91,7 @@ extension ProviderID {
     nonisolated var billing: ServiceBilling {
         switch self {
         case .openrouter, .claudeapi: .payg
-        case .claude, .codex, .grok, .opencode, .googleai, .minimax: .sub
+        case .claude, .codex, .grok, .opencode, .googleai, .minimax, .alibaba: .sub
         }
     }
 

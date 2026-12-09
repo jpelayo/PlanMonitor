@@ -95,6 +95,7 @@ struct HostStateTests {
     @Test func providerPersistenceOrderIsStable() {
         withDefaults { defaults in
             let providers = EnabledProviders(defaults: defaults)
+            providers.set(.alibaba, enabled: true)
             providers.set(.minimax, enabled: true)
             providers.set(.googleai, enabled: true)
             providers.set(.opencode, enabled: true)
@@ -106,7 +107,7 @@ struct HostStateTests {
             // Declaration order, whatever the order of enabling — newest providers last.
             #expect(
                 defaults.stringArray(forKey: "enabledProviders")
-                    == ["claude", "codex", "grok", "openrouter", "claudeapi", "opencode", "googleai", "minimax"]
+                    == ["claude", "codex", "grok", "openrouter", "claudeapi", "opencode", "googleai", "minimax", "alibaba"]
             )
         }
     }

@@ -15,6 +15,7 @@ final class WindowRouter: NSObject, NSWindowDelegate {
         case connectOpenCode = "connect-opencode"
         case setupGoogleAI = "setup-googleai"
         case connectMiniMax = "connect-minimax"
+        case setupAlibaba = "setup-alibaba"
 
         var title: String {
             switch self {
@@ -26,6 +27,7 @@ final class WindowRouter: NSObject, NSWindowDelegate {
             case .connectOpenCode: String(localized: "Connect OpenCode")
             case .setupGoogleAI: String(localized: "Set up Google AI")
             case .connectMiniMax: String(localized: "Connect MiniMax")
+            case .setupAlibaba: String(localized: "Set up Alibaba")
             }
         }
     }
