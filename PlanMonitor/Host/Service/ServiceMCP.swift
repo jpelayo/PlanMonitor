@@ -130,8 +130,8 @@ nonisolated struct ServiceMCP: Sendable {
                     ("additionalProperties", .bool(false)),
                 ])),
             ]),
-            noArguments("get_pace", "Over-use and under-use only: every sub_based window with a pace line, split into 'over' (used above the line: being used faster than it refills, worst first) and 'under' (below it: room to spare, most first). Rows follow paceKeys."),
-            noArguments("get_weekly_pace", "Just the weekly pace of each sub_based provider: {\"over\":{provider:pace},\"under\":{provider:pace}}. Over = above the pace line (over-used), worst first; under = below it, most room first. pace = used/expected; 1 is on the line. A provider with several weekly limits appears as provider/window."),
+            noArguments("get_pace", "Over-use and under-use only: every sub_based window with a pace line, split into 'over' (used above the line: being used faster than it refills, worst first) and 'under' (below it: room to spare, most first). A window is under only when the plan's longer windows (its week, its month) are under too. Rows follow paceKeys."),
+            noArguments("get_weekly_pace", "Just the weekly pace of each sub_based provider: {\"over\":{provider:pace},\"under\":{provider:pace}}. Over = above the pace line (over-used), worst first; under = below it, most room first. pace = used/expected; 1 is on the line. A provider with several weekly limits appears as provider/window. A plan that also meters a month is judged on both: under only when the month is under too, over when either is, and the pace is the higher of the two."),
             usageTool("get_sub_usage", .sub, "Subscription (sub_based) providers only: quota windows, availability, the ranking across them, and any credit or extra usage their plan shows. Compact JSON. Optional 'provider' limits it to one."),
             usageTool("get_payg_usage", .payg, "Pay-as-you-go (payg_based) providers only: balances, spend and budgets. Compact JSON. Optional 'provider' limits it to one."),
             .object([

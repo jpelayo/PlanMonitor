@@ -15,7 +15,7 @@ struct AlibabaWindowCard: View {
     }
 
     private var paceFraction: Double? {
-        UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.duration)
+        UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.markerDuration(at: Date()))
     }
 
     private var percentText: String {

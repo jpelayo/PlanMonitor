@@ -21,13 +21,15 @@ extension AlibabaViewModel {
         guard state == .connected else { return ServiceProviderReport(id: id, state: state, error: error) }
 
         // The virtual week too (`virtual_week`), so get_weekly_pace has Alibaba in its 7-day weeks.
+        // No marker (so no expected/pace) where the dropdown draws none: a month whose start is unknown.
+        let now = Date()
         let windows = displayedWindows.map { window in
             ServiceWindow(
                 id: window.serviceID,
                 used: window.effectivePercent,
                 resetsAt: window.resetsAt,
                 duration: window.duration,
-                marker: true
+                marker: window.markerDuration(at: now) != nil
             )
         }
         return ServiceProviderReport(

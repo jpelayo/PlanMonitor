@@ -63,6 +63,16 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    /// The length the white marker uses, or nil when there is no honest marker: a plan's first period
+    /// can run longer than a month (the user's, 2026-12-10: reset 11 Jan, today before 11 Dec), and
+    /// before the calendar month starts its real start is unknown — a marker pinned at 0 would read
+    /// as "over-used" (pace 99.99) for any use at all.
+    func markerDuration(at now: Date) -> TimeInterval? {
+        guard let duration else { return nil }
+        if isMonthly, let resetsAt, now < resetsAt.addingTimeInterval(-duration) { return nil }
+        return duration
+    }
+
     /// One segment per day for the weekly and monthly bars; `nil` draws the plain bar.
     var segments: Int? {
         if let virtualDays { return virtualDays }

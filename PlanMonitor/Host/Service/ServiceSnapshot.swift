@@ -144,23 +144,32 @@ nonisolated enum ServiceSnapshot {
 
     /// Over-use and under-use only (user request 2026-12-08): every sub_based window with a white
     /// line, split by which side of the line its bar is on. Over = used above expected, fastest first;
-    /// under = below, most room first. A bar exactly on the line is neither.
+    /// under = below, most room first. A bar exactly on the line is neither. A window is listed under
+    /// only when every longer marked window of the same plan is under too (user request 2026-12-10:
+    /// a week with room inside an over-used month has no real room; the month's row shows why).
     /// MCP `get_weekly_pace` / `GET /v1/status/pace/weekly` (user request 2026-12-08: "just the pace"):
     /// sub_based 7-day windows only — told by their length, so `7d`, `7d_opus`, `model_7d` and Google AI's
     /// weekly buckets all count — as `{"over":{key:pace},"under":{key:pace}}`, nothing else. The key is
     /// the provider id when it has one weekly window, `provider/window` when it has several.
+    ///
+    /// Plans that also meter a longer window (OpenCode Go's month, Alibaba's month under its virtual
+    /// week) are judged on both (user request 2026-12-10): a week is "under" only when every longer
+    /// marked window is under too, "over" when either is over, and the figure is the higher pace —
+    /// the limit that will bind first. A week on track inside an over-used month still runs out.
     static func weeklyPace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
         var over: [(String, Double)] = []
         var under: [(String, Double)] = []
         for report in reports where report.billing == .sub && report.state == .connected {
-            let weekly = report.windows.filter { $0.duration == ServiceExportSupport.sevenDays }
+            let week = ServiceExportSupport.sevenDays
+            let weekly = report.windows.filter { $0.duration == week }
             for window in weekly {
-                let fraction = ServicePace.expectedFraction(window, now: now)
-                guard let fraction, let pace = ServicePace.pace(used: window.used, expectedFraction: fraction) else { continue }
+                guard let own = paceState(window, now: now) else { continue }
+                let states = [own] + longerStates(than: window, in: report, now: now)
                 let key = weekly.count == 1 ? report.id : "\(report.id)/\(window.id)"
-                if ServicePace.isOver(used: window.used, expectedFraction: fraction) {
+                let pace = states.map(\.pace).max() ?? own.pace
+                if states.contains(where: \.over) {
                     over.append((key, pace))
-                } else if window.used < fraction * 100 {
+                } else if states.allSatisfy(\.under) {
                     under.append((key, pace))
                 }
             }
@@ -173,12 +182,29 @@ nonisolated enum ServiceSnapshot {
         return .object([("over", members(over)), ("under", members(under))])
     }
 
+    /// The pace states of the provider's marked windows longer than `window` (its week for a 5-hour
+    /// window, its month for a week).
+    private static func longerStates(than window: ServiceWindow, in report: ServiceProviderReport, now: Date)
+        -> [(over: Bool, under: Bool, pace: Double)] {
+        guard let length = window.duration else { return [] }
+        return report.windows.filter { ($0.duration ?? 0) > length }.compactMap { paceState($0, now: now) }
+    }
+
+    /// One marked window's side of the line and its pace; nil without a marker or a pace.
+    private static func paceState(_ window: ServiceWindow, now: Date) -> (over: Bool, under: Bool, pace: Double)? {
+        guard let fraction = ServicePace.expectedFraction(window, now: now),
+              let pace = ServicePace.pace(used: window.used, expectedFraction: fraction) else { return nil }
+        return (ServicePace.isOver(used: window.used, expectedFraction: fraction), window.used < fraction * 100, pace)
+    }
+
     static func pace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
         var over: [PaceRow] = []
         var under: [PaceRow] = []
         for report in reports where report.billing == .sub && report.state == .connected {
             for window in report.windows {
                 guard let fraction = ServicePace.expectedFraction(window, now: now) else { continue }
+                // Room in a window is only real when every longer window of the plan has room too.
+                let longerUnder = longerStates(than: window, in: report, now: now).allSatisfy(\.under)
                 let expected = fraction * 100
                 let pace = ServicePace.pace(used: window.used, expectedFraction: fraction)
                 let row = PaceRow(
@@ -186,7 +212,7 @@ nonisolated enum ServiceSnapshot {
                     out: ServicePace.runsOutIn(used: window.used, pace: pace, expectedFraction: fraction, duration: window.duration),
                     ttr: ServicePace.timeToReset(window.resetsAt, now: now)
                 )
-                if window.used > expected { over.append(row) } else if window.used < expected { under.append(row) }
+                if window.used > expected { over.append(row) } else if window.used < expected, longerUnder { under.append(row) }
             }
         }
         let gap: (PaceRow) -> Double = { $0.used - $0.expected }

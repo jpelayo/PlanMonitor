@@ -17,19 +17,36 @@ struct AlibabaVirtualWeekTests {
 
     private static var monthStart: Date { month(used: 0).resetsAt!.addingTimeInterval(-month(used: 0).duration!) }
 
-    @Test func monthIsCutIntoSevenDayWeeksWithAShortTail() throws {
+    @Test func weeksAreCutBackFromTheResetWithAShortHead() throws {
         let month = Self.month(used: 0)
         #expect(month.duration == 31 * Self.day)
-        let second = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthStart.addingTimeInterval(9 * Self.day)))
-        #expect(second.start == Self.monthStart.addingTimeInterval(7 * Self.day))
-        #expect(second.days == 7)
-        let tail = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthStart.addingTimeInterval(29 * Self.day)))
-        #expect(tail.days == 3)
-        #expect(tail.end == Self.monthEnd)
+        let last = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthEnd.addingTimeInterval(-Self.day)))
+        #expect(last.end == Self.monthEnd)
+        #expect(last.days == 7)
+        let mid = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthStart.addingTimeInterval(9 * Self.day)))
+        #expect(mid.start == Self.monthStart.addingTimeInterval(3 * Self.day))
+        #expect(mid.days == 7)
+        let head = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthStart.addingTimeInterval(Self.day)))
+        #expect(head.start == Self.monthStart)
+        #expect(head.days == 3)
+        // Exactly on a boundary: the week that starts there.
+        let edge = try #require(AlibabaVirtualWeek.span(month: month, at: Self.monthEnd.addingTimeInterval(-7 * Self.day)))
+        #expect(edge.start == Self.monthEnd.addingTimeInterval(-7 * Self.day))
+    }
+
+    /// A first period longer than a month (the user's plan, 2026-12-10): still a week.
+    @Test func daysBeforeTheCalendarMonthStillGetAWeek() throws {
+        let month = Self.month(used: 0.01)
+        let now = Self.monthStart.addingTimeInterval(-Self.day)
+        let span = try #require(AlibabaVirtualWeek.span(month: month, at: now))
+        #expect(span.days == 7)
+        #expect(span.start <= now && now < span.end)
+        let baseline = try #require(AlibabaVirtualWeek.advance(nil, month: month, at: now))
+        #expect(AlibabaVirtualWeek.window(month: month, baseline: baseline, at: now) != nil)
     }
 
     @Test func weekUseIsTheMonthlyGainOverTheWeeksShare() throws {
-        let start = Self.monthStart.addingTimeInterval(7 * Self.day)
+        let start = Self.monthStart.addingTimeInterval(10 * Self.day)
         // Last reading of week 1 at 10%, then 13% in week 2.
         let before = try #require(AlibabaVirtualWeek.advance(nil, month: Self.month(used: 0.10), at: start.addingTimeInterval(-3600)))
         let month = Self.month(used: 0.13)
@@ -43,8 +60,28 @@ struct AlibabaVirtualWeekTests {
         #expect(week.segments == 7)
         #expect(week.duration == 7 * Self.day)
         #expect(week.resetsAt == start.addingTimeInterval(7 * Self.day))
-        // 3% of the month over a 7/31 share.
-        #expect(abs(week.usedFraction - 0.03 / (7.0 / 31.0)) < 1e-9)
+        // 3% of the month over the week's share of what was left: 90% over 21 days, 7 of them = 30%.
+        #expect(abs(week.usedFraction - 0.1) < 1e-9)
+    }
+
+    /// A month used exactly on its line puts the week exactly on its line too: both markers agree.
+    @Test func onPaceMonthMeansOnPaceWeek() throws {
+        let monthLength = 31 * Self.day
+        let weekStart = Self.monthStart.addingTimeInterval(10 * Self.day)
+        let atStart = Self.month(used: 10 * Self.day / monthLength)
+        let baseline = try #require(AlibabaVirtualWeek.advance(nil, month: atStart, at: weekStart.addingTimeInterval(1)))
+        let now = weekStart.addingTimeInterval(3 * Self.day)
+        let month = Self.month(used: 13 * Self.day / monthLength)
+        let week = try #require(AlibabaVirtualWeek.window(month: month, baseline: baseline, at: now))
+        let elapsed = try #require(ServicePace.elapsed(resetsAt: week.resetsAt, duration: week.duration, now: now))
+        #expect(abs(week.usedFraction - elapsed) < 1e-3)
+    }
+
+    /// No honest monthly marker before the calendar month starts (a first period longer than a month).
+    @Test func noMonthMarkerBeforeTheMonthStarts() {
+        let month = Self.month(used: 0.01)
+        #expect(month.markerDuration(at: Self.monthStart.addingTimeInterval(-Self.day)) == nil)
+        #expect(month.markerDuration(at: Self.monthStart.addingTimeInterval(Self.day)) == 31 * Self.day)
     }
 
     @Test func firstWeekStartsFromZeroAndAFreshInstallFromItsFirstReading() throws {
