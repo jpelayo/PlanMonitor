@@ -23,6 +23,8 @@ struct CodexTerminalSetupView: View {
                 .lineLimit(3, reservesSpace: true)
 
             HStack {
+                Button(String(localized: "Close")) { WindowRouter.shared.close(.setupCodexTerminal) }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(String(localized: "Test now")) {
                     Task { isWorking = true; await viewModel.testTerminal(); isWorking = false }

@@ -45,7 +45,7 @@ struct AlibabaWindowCard: View {
             if let resetsAt = window.resetsAt {
                 HStack {
                     Text(verbatim: "\(String(localized: "Resets")) \(formattedReset(resetsAt))")
-                    if window.isWeekly {
+                    if window.isWeekly || window.isVirtual {
                         Spacer()
                         Text(weekdayAndTime(resetsAt))
                     }

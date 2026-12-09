@@ -14,6 +14,9 @@ import SwiftUI
 final class AlibabaViewModel {
     private(set) var scriptState: AlibabaScriptState = .notInstalled
     private(set) var usage: AlibabaUsage = .empty
+    /// The weekly gauge carved out of the monthly window (`AlibabaVirtualWeek`); nil when the plan
+    /// has a real weekly window, no monthly one, or no baseline for this week yet.
+    private(set) var virtualWeek: AlibabaWindow?
     private(set) var lastUpdated: Date?
     private(set) var lastError: AlibabaRunError?
     private(set) var isLoading = false
@@ -27,6 +30,13 @@ final class AlibabaViewModel {
             let seconds = TimeInterval(pollingIntervalMinutes * 60)
             Task { await pollingService.setInterval(seconds) }
         }
+    }
+
+    /// What the dropdown, the grouped section and the Service draw: the plan's windows plus the
+    /// virtual week, shortest first. The menu bar, severity and session tracker read `usage` only.
+    var displayedWindows: [AlibabaWindow] {
+        guard let virtualWeek else { return usage.windows }
+        return (usage.windows + [virtualWeek]).sorted { $0.sortLength < $1.sortLength }
     }
 
     /// The figures are shown: a reply has been read and nothing says setup is missing.
@@ -69,6 +79,7 @@ final class AlibabaViewModel {
     private let runner: any AlibabaScriptRunning
     private let pollingService: AlibabaPollingService
     private let snapshotStore: AlibabaSnapshotStore
+    private let weekStore: AlibabaWeekBaselineStore
     private var isPolling = false
     private var callbacksInstalled = false
 
@@ -80,6 +91,7 @@ final class AlibabaViewModel {
         self.runner = runner
         self.pollingService = AlibabaPollingService(runner: runner, collectDelay: collectDelay)
         self.snapshotStore = AlibabaSnapshotStore(defaults: defaults)
+        self.weekStore = AlibabaWeekBaselineStore(defaults: defaults)
         self.sessionPreferences = SessionTrackingPreferences(namespace: "alibaba", defaults: defaults)
         self.sessionTracker = SessionTracker(namespace: "alibaba", defaults: defaults)
         self.menuBarText = MenuBarTextPreferences(namespace: "alibaba", defaults: defaults)
@@ -144,7 +156,7 @@ final class AlibabaViewModel {
         if let lastError {
             setupMessage = lastError.message
         } else {
-            setupMessage = String(localized: "Working: \(usage.windows.count) limits read.")
+            setupMessage = String(localized: "Working: \(usage.windows.count) limits read. You can close this window.")
         }
     }
 
@@ -196,6 +208,23 @@ final class AlibabaViewModel {
             )
         }
         snapshotStore.save(usage: usage, lastUpdated: fetchedAt)
+        updateVirtualWeek(reading: fetchedAt)
+    }
+
+    /// With a reading, moves the stored baseline to it; without one (a restored snapshot), only
+    /// redraws from the stored baseline, which must be this week's.
+    private func updateVirtualWeek(reading: Date? = nil) {
+        guard let month = AlibabaVirtualWeek.source(in: usage) else {
+            virtualWeek = nil
+            return
+        }
+        let now = reading ?? Date()
+        var baseline = weekStore.load()
+        if reading != nil {
+            baseline = AlibabaVirtualWeek.advance(baseline, month: month, at: now)
+            weekStore.save(baseline)
+        }
+        virtualWeek = baseline.flatMap { AlibabaVirtualWeek.window(month: month, baseline: $0, at: now) }
     }
 
     /// The used share of each window — counters that only grow within the window, so a reset reads
@@ -217,6 +246,7 @@ final class AlibabaViewModel {
         guard let persisted = snapshotStore.load() else { return }
         usage = persisted.usage
         lastUpdated = persisted.lastUpdated
+        updateVirtualWeek()
         AppRuntimeState.recordBreadcrumb("provider-alibaba-snapshot-restored")
     }
 }
@@ -232,6 +262,7 @@ extension AlibabaViewModel: DemoCapable {
         nextRefreshAt = nil
         let now = Date()
         usage = AlibabaDemoSnapshot.usage(now: now)
+        virtualWeek = AlibabaDemoSnapshot.virtualWeek(usage: usage, now: now)
         lastUpdated = now
         lastError = nil
         scriptState = .installed

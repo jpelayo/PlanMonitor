@@ -40,7 +40,7 @@ struct AlibabaMenuBarView: View {
                         .frame(maxWidth: .infinity)
                 }
             } else {
-                ForEach(viewModel.usage.windows) { window in
+                ForEach(viewModel.displayedWindows) { window in
                     AlibabaWindowCard(window: window)
                 }
             }

@@ -39,7 +39,7 @@ struct AlibabaGroupedSection: View {
                 GroupedSectionNote(text: String(localized: "No usage data yet"))
             }
         } else {
-            ForEach(viewModel.usage.windows) { window in
+            ForEach(viewModel.displayedWindows) { window in
                 let used = window.effectivePercent / 100
                 CompactGaugeRow(
                     title: window.title,

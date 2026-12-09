@@ -23,6 +23,8 @@ struct AlibabaSetupView: View {
                 .lineLimit(3, reservesSpace: true)
 
             HStack {
+                Button(String(localized: "Close")) { WindowRouter.shared.close(.setupAlibaba) }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(String(localized: "Test now")) {
                     Task { isWorking = true; await viewModel.testNow(); isWorking = false }

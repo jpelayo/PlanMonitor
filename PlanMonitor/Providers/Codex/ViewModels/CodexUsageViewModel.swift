@@ -465,7 +465,7 @@ final class CodexUsageViewModel {
                 usageData.fiveHourUtilization, usageData.sevenDayUtilization,
                 usageData.sevenDayOpusUtilization, usageData.sevenDaySonnetUtilization
             ].compactMap { $0 }.count
-            terminalSetupMessage = String(localized: "Working: \(count) limits read.")
+            terminalSetupMessage = String(localized: "Working: \(count) limits read. You can close this window.")
         }
     }
 

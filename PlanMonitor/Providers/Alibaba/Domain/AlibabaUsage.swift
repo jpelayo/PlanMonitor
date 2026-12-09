@@ -19,8 +19,11 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
     var resetsAt: Date?
     var usedCredits: Double?
     var totalCredits: Double?
+    /// Set only on the virtual week (`AlibabaVirtualWeek`): its length in days. Never in a reply.
+    var virtualDays: Int? = nil
 
     var id: String { key }
+    var isVirtual: Bool { virtualDays != nil }
 
     var usedPercent: Double { min(max(usedFraction, 0), 1) * 100 }
     var isExhausted: Bool { usedFraction >= 1 }
@@ -28,7 +31,7 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
     var effectivePercent: Double { isExhausted ? 100 : usedPercent }
 
     var isFiveHour: Bool { unit == .hour && count == 5 }
-    var isWeekly: Bool { (unit == .week && count == 1) || (unit == .day && count == 7) }
+    var isWeekly: Bool { !isVirtual && ((unit == .week && count == 1) || (unit == .day && count == 7)) }
     var isMonthly: Bool { unit == .month && count == 1 }
 
     /// Seconds a unit covers, for sorting and for the fixed-length windows.
@@ -62,13 +65,15 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
 
     /// One segment per day for the weekly and monthly bars; `nil` draws the plain bar.
     var segments: Int? {
+        if let virtualDays { return virtualDays }
         if isWeekly { return 7 }
         if isMonthly, let duration { return Int((duration / 86_400).rounded()) }
         return nil
     }
 
-    /// The Service id: `5h`, `7d`, `month`, else `<N><unit>`.
+    /// The Service id: `5h`, `7d`, `month`, `virtual_week`, else `<N><unit>`.
     var serviceID: String {
+        if isVirtual { return "virtual_week" }
         if isFiveHour { return "5h" }
         if isWeekly { return "7d" }
         if isMonthly { return "month" }
@@ -77,6 +82,7 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
 
     /// The card title.
     var title: String {
+        if isVirtual { return String(localized: "Virtual weekly limit") }
         if isFiveHour { return String(localized: "5-hour limit") }
         if isWeekly { return String(localized: "Weekly limit") }
         if isMonthly { return String(localized: "Monthly limit") }

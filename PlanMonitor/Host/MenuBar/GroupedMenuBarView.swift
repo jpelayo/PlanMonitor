@@ -2,17 +2,17 @@ import AppKit
 import SwiftUI
 
 /// The grouped item's dropdown: every enabled provider's compact section, the money providers'
-/// balances, and the shared footer. 320pt like every dropdown, 33%…75% of the screen tall. The
+/// balances, and the shared footer. 320pt like every dropdown, 33%…82% of the screen tall. The
 /// sections scroll only past that ceiling; the balances and the footer never move.
 struct GroupedMenuBarView: View {
     let entries: [GroupedMenuEntry]
     @Bindable var providers: EnabledProviders
     @Bindable var preferences: GlobalPreferences
 
-    /// The whole dropdown is between a third and three quarters of the screen's height (user
-    /// rule, 2026-11-23): the sections take what the header, balances and footer leave, so every
+    /// The whole dropdown is between a third and 82% of the screen's height (user rule, 2026-11-23:
+    /// 75%; raised 2026-12-09 so Alibaba's last gauge fits without scrolling): the sections take what the header, balances and footer leave, so every
     /// gauge shows without scrolling unless that ceiling is reached.
-    private static let maxScreenShare: CGFloat = 0.75
+    private static let maxScreenShare: CGFloat = 0.82
     private static let minScreenShare: CGFloat = 0.33
     @State private var bodyHeight: CGFloat = 0
     @State private var chromeHeight: CGFloat = 0
@@ -27,7 +27,7 @@ struct GroupedMenuBarView: View {
     }
 
     /// The sections' height: their natural height, clamped so the whole dropdown stays within
-    /// 33%…75% of the screen. Below the floor the extra space is left empty under the sections.
+    /// 33%…82% of the screen. Below the floor the extra space is left empty under the sections.
     private var sectionsHeight: CGFloat {
         let ceiling = max(screenHeight * Self.maxScreenShare - chromeHeight, 120)
         let floor = min(max(screenHeight * Self.minScreenShare - chromeHeight, 1), ceiling)

@@ -137,7 +137,7 @@ final class GoogleAIViewModel {
         if let lastError {
             setupMessage = lastError.message
         } else {
-            setupMessage = String(localized: "Working: \(usage.buckets.count) limits read.")
+            setupMessage = String(localized: "Working: \(usage.buckets.count) limits read. You can close this window.")
         }
     }
 

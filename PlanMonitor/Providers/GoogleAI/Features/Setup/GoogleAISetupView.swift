@@ -24,6 +24,8 @@ struct GoogleAISetupView: View {
                 .lineLimit(3, reservesSpace: true)
 
             HStack {
+                Button(String(localized: "Close")) { WindowRouter.shared.close(.setupGoogleAI) }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(String(localized: "Test now")) {
                     Task { isWorking = true; await viewModel.testNow(); isWorking = false }

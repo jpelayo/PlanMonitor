@@ -381,7 +381,7 @@
 "Show folder" = "Mostrar carpeta";
 "Test now" = "Probar ahora";
 "Running agy…" = "Ejecutando agy…";
-"Working: %lld limits read." = "Funciona: %lld límites leídos.";
+"Working: %lld limits read. You can close this window." = "Funciona: %lld límites leídos. Ya puedes cerrar esta ventana.";
 "Click Install to add PlanMonitor's helper here." = "Pulsa Instalar para añadir aquí el asistente de PlanMonitor.";
 "Save the script in the folder the dialog opens, with its own name." = "Guarda el script en la carpeta que abre el diálogo, con su propio nombre.";
 "The scripts folder could not be found." = "No se encontró la carpeta de scripts.";
@@ -479,3 +479,7 @@
 "bl could not read your usage." = "bl no pudo leer tu uso.";
 "bl's usage reply has changed. Update PlanMonitor." = "La respuesta de uso de bl ha cambiado. Actualiza PlanMonitor.";
 "bl did not answer in time." = "bl no respondió a tiempo.";
+
+/* Setup windows close; Alibaba virtual week (2026-12-09) */
+"Close" = "Cerrar";
+"Virtual weekly limit" = "Límite semanal virtual";
