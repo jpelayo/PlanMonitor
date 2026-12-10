@@ -177,7 +177,13 @@ struct ServiceSnapshotTests {
 
     @Test func everyProviderHasOneFixedBilling() {
         #expect(ProviderID.ids(.payg) == ["openrouter", "claudeapi"])
-        #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencode", "googleai", "minimax", "alibaba"])
+        // OpenCode is served under two ids (user rule 2026-12-10), both sub_based.
+        #expect(ProviderID.ids(.sub) == ["claude", "codex", "grok", "opencodego", "opencode", "googleai", "minimax", "alibaba"])
+        #expect(ProviderID.billing(ofServiceID: "opencodego") == .sub)
+        #expect(ProviderID.billing(ofServiceID: "opencode") == .sub)
+        #expect(ProviderID.billing(ofServiceID: "openrouter") == .payg)
+        #expect(ProviderID.billing(ofServiceID: "nope") == nil)
+        #expect(ProviderID(rawValue: "opencodego") == nil)
     }
 
     @Test func rankRowsKeepTheirShapeWithNull() {

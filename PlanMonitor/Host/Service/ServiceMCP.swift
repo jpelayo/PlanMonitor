@@ -69,6 +69,7 @@ nonisolated struct ServiceMCP: Sendable {
     but it stays sub_based) or payg_based (pay-as-you-go money only). \
     get_sub_usage returns sub_based providers only, get_payg_usage payg_based ones only; get_usage returns both in one call, \
     each provider tagged 'billing' (rank covers sub_based, paid covers payg_based). \
+    opencodego is the OpenCode Go subscription's limits; opencode is the credit shared by OpenCode Go and OpenCode Zen. \
     get_pace returns only over-use and under-use: every sub_based window with a pace line, split into over and under; \
     get_weekly_pace is just the weekly (7-day) pace per provider, split into over and under. \
     A window whose used is above its expected (the white pace line) is OVER-USED, however early in the window: \
@@ -124,7 +125,7 @@ nonisolated struct ServiceMCP: Sendable {
                     ("properties", .object([
                         ("provider", .object([
                             ("type", .string("string")),
-                            ("enum", .array(ProviderID.allCases.map { ServiceJSON.string($0.rawValue) })),
+                            ("enum", .array(ProviderID.allServiceIDs.map(ServiceJSON.string))),
                         ])),
                     ])),
                     ("additionalProperties", .bool(false)),
@@ -197,7 +198,7 @@ nonisolated struct ServiceMCP: Sendable {
         guard let providerID = provider.stringValue else {
             return Self.error(id: id, code: -32602, message: "'provider' must be a string")
         }
-        if let billing, let other = ProviderID(rawValue: providerID)?.billing, other != billing {
+        if let billing, let other = ProviderID.billing(ofServiceID: providerID), other != billing {
             return Self.result(id: id, Self.toolText(ServiceSnapshot.error(other.rawValue), isError: true))
         }
         switch ServiceRouter.lookup(providerID, in: dataset) {

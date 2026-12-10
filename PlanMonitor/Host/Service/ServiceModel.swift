@@ -95,8 +95,28 @@ extension ProviderID {
         }
     }
 
+    /// OpenCode Go's subscription limits (user rule, 2026-12-10). The Service's id only: the app has
+    /// no such provider.
+    nonisolated static let openCodeGoServiceID = "opencodego"
+
+    /// The ids the Service serves this provider under. One each — its own — except OpenCode: the
+    /// Go limits are `opencodego`, and `opencode` keeps the credit, which OpenCode Go and OpenCode
+    /// Zen share.
+    nonisolated var serviceIDs: [String] {
+        self == .opencode ? [Self.openCodeGoServiceID, rawValue] : [rawValue]
+    }
+
+    /// Every id the Service knows, in `ProviderID` order.
+    nonisolated static var allServiceIDs: [String] {
+        allCases.flatMap(\.serviceIDs)
+    }
+
+    nonisolated static func billing(ofServiceID id: String) -> ServiceBilling? {
+        allCases.first { $0.serviceIDs.contains(id) }?.billing
+    }
+
     nonisolated static func ids(_ billing: ServiceBilling) -> [String] {
-        allCases.filter { $0.billing == billing }.map(\.rawValue)
+        allCases.filter { $0.billing == billing }.flatMap(\.serviceIDs)
     }
 }
 
@@ -113,7 +133,7 @@ nonisolated struct ServiceProviderReport: Sendable, Equatable {
     var plan: String?
     var windows: [ServiceWindow]
     var money: [ServiceMoney]
-    /// Fixed by the provider id (`ProviderID.billing`); payg ones are listed in `paid`, not `rank`.
+    /// Fixed by the id (`ProviderID.billing(ofServiceID:)`); payg ones are listed in `paid`, not `rank`.
     var billing: ServiceBilling
     /// Today's tracked active-usage time, when session tracking is on.
     var sessionSeconds: Int?
@@ -142,7 +162,7 @@ nonisolated struct ServiceProviderReport: Sendable, Equatable {
         self.plan = plan
         self.windows = windows
         self.money = money
-        self.billing = billing ?? ProviderID(rawValue: id)?.billing ?? .sub
+        self.billing = billing ?? ProviderID.billing(ofServiceID: id) ?? .sub
         self.sessionSeconds = sessionSeconds
     }
 }

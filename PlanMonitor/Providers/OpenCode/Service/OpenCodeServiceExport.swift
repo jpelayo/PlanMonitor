@@ -1,11 +1,20 @@
 import Foundation
 
-/// OpenCode for the Service: the three Go windows, each with the white marker the dropdown draws
-/// (rolling 5 h, weekly, monthly anchored to the subscription), and the credit balance. A limited
-/// window reads full, as everywhere else. The key prefix (`identityLabel`) is never exported.
-/// `sub_based` (`ProviderID.billing`): the credit goes out as the plan's money, never as payg.
+/// OpenCode for the Service, under two ids (user rule, 2026-12-10):
+/// - `opencodego` — the Go subscription's three windows, each with the white marker the dropdown
+///   draws (rolling 5 h, weekly, monthly anchored to the subscription), and the session time, which
+///   is tracked from those percentages.
+/// - `opencode` — the credit balance, which OpenCode Go and OpenCode Zen share.
+///
+/// Both carry the same state, freshness, status and error: one key, one poll, one status page. A
+/// limited window reads full, as everywhere else. The key prefix (`identityLabel`) is never
+/// exported. Both are `sub_based` (`ProviderID.billing`): the credit goes out as the plan's money,
+/// never as payg.
 extension OpenCodeViewModel {
-    func serviceReport(id: String) -> ServiceProviderReport {
+    func serviceReports() -> [ServiceProviderReport] {
+        let goID = ProviderID.openCodeGoServiceID
+        let creditID = ProviderID.opencode.rawValue
+
         let state: ServiceState
         switch connectionState {
         case .connected: state = .connected
@@ -13,7 +22,9 @@ extension OpenCodeViewModel {
         case .disconnected: state = .signedOut
         case .invalidKey: state = .invalidKey
         }
-        guard state == .connected else { return ServiceProviderReport(id: id, state: state) }
+        guard state == .connected else {
+            return [ServiceProviderReport(id: goID, state: state), ServiceProviderReport(id: creditID, state: state)]
+        }
 
         var windows: [ServiceWindow] = []
         if let go = snapshot.go {
@@ -48,17 +59,29 @@ extension OpenCodeViewModel {
         case .degraded: status = .degraded
         case .outage: status = .outage
         }
-        return ServiceProviderReport(
-            id: id,
-            state: .connected,
-            updated: lastUpdated,
-            stale: isStale,
-            status: statusFetchedAt == nil ? nil : status,
-            error: ServiceExportSupport.errorCode(errorMessage),
-            windows: windows,
-            // sub_based even when only the credit balance is readable: its nature is the Go plan.
-            money: money,
-            sessionSeconds: ServiceExportSupport.sessionSeconds(sessionPreferences, sessionTracker)
-        )
+        let shownStatus = statusFetchedAt == nil ? nil : status
+        let error = ServiceExportSupport.errorCode(errorMessage)
+        return [
+            ServiceProviderReport(
+                id: goID,
+                state: .connected,
+                updated: lastUpdated,
+                stale: isStale,
+                status: shownStatus,
+                error: error,
+                windows: windows,
+                sessionSeconds: ServiceExportSupport.sessionSeconds(sessionPreferences, sessionTracker)
+            ),
+            ServiceProviderReport(
+                id: creditID,
+                state: .connected,
+                updated: lastUpdated,
+                stale: isStale,
+                status: shownStatus,
+                error: error,
+                // sub_based: the credit is the plan's own money, never payg.
+                money: money
+            ),
+        ]
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 
-/// Gathers the enabled providers' exports on the main actor, in `ProviderID` order. Built by the
+/// Gathers the enabled providers' exports on the main actor, in `ProviderID` order (OpenCode's two
+/// entries in its place: `opencodego`, then `opencode`). Built by the
 /// composition root; the listener reaches it only through `ServiceDataSource`, one call per request.
 final class ServiceReportCollector {
     private let providers: EnabledProviders
@@ -39,22 +40,24 @@ final class ServiceReportCollector {
     }
 
     func dataset(now: Date = Date()) -> ServiceDataset {
-        let reports = ProviderID.allCases.filter(providers.isEnabled).map(report)
-        return ServiceDataset(reports: reports, known: ProviderID.allCases.map(\.rawValue), now: now)
+        let reports = ProviderID.allCases.filter(providers.isEnabled).flatMap(reports)
+        return ServiceDataset(reports: reports, known: ProviderID.allServiceIDs, now: now)
     }
 
-    private func report(_ provider: ProviderID) -> ServiceProviderReport {
+    /// One report per provider, under its own id — except OpenCode, served as `opencodego` (the Go
+    /// limits) and `opencode` (the credit).
+    private func reports(_ provider: ProviderID) -> [ServiceProviderReport] {
         let id = provider.rawValue
         switch provider {
-        case .claude: return claude.serviceReport(id: id)
-        case .codex: return codex.serviceReport(id: id)
-        case .grok: return grok.serviceReport(id: id)
-        case .openrouter: return openRouter.serviceReport(id: id)
-        case .claudeapi: return claudeAPI.serviceReport(id: id)
-        case .opencode: return openCode.serviceReport(id: id)
-        case .googleai: return googleAI.serviceReport(id: id)
-        case .minimax: return miniMax.serviceReport(id: id)
-        case .alibaba: return alibaba.serviceReport(id: id)
+        case .claude: return [claude.serviceReport(id: id)]
+        case .codex: return [codex.serviceReport(id: id)]
+        case .grok: return [grok.serviceReport(id: id)]
+        case .openrouter: return [openRouter.serviceReport(id: id)]
+        case .claudeapi: return [claudeAPI.serviceReport(id: id)]
+        case .opencode: return openCode.serviceReports()
+        case .googleai: return [googleAI.serviceReport(id: id)]
+        case .minimax: return [miniMax.serviceReport(id: id)]
+        case .alibaba: return [alibaba.serviceReport(id: id)]
         }
     }
 

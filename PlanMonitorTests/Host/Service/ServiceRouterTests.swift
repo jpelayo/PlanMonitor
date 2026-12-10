@@ -13,7 +13,7 @@ struct ServiceRouterTests {
                 windows: [ServiceWindow(id: "7d", used: 40, resetsAt: now.addingTimeInterval(3.5 * 86_400), duration: 7 * 86_400, marker: true)]
             ),
         ],
-        known: ProviderID.allCases.map(\.rawValue),
+        known: ProviderID.allServiceIDs,
         now: now
     )
 
@@ -93,6 +93,13 @@ struct ServiceRouterTests {
         #expect(disabled.status == 404)
         #expect(body(disabled)?["error"] == .string("disabled"))
 
+        // OpenCode's two ids are both known, so with it off they are "disabled", never "unknown".
+        for id in ["opencodego", "opencode"] {
+            let off = await router(.rpc).respond(to: request("GET", "/v1/status/\(id)"))
+            #expect(off.status == 404)
+            #expect(body(off)?["error"] == .string("disabled"))
+        }
+
         let unknown = await router(.rpc).respond(to: request("GET", "/v1/status/nope"))
         #expect(unknown.status == 404)
         #expect(body(unknown)?["error"] == .string("unknown"))
@@ -144,7 +151,8 @@ struct ServiceRouterTests {
         let tools = body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))?["result"]?["tools"]
         guard case .array(let list) = tools else { Issue.record("no tools"); return }
         #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_weekly_pace", "get_sub_usage", "get_payg_usage", "list_providers"])
-        #expect(list[0]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allCases.map { ServiceJSON.string($0.rawValue) }))
+        #expect(list[0]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allServiceIDs.map(ServiceJSON.string)))
+        #expect(ProviderID.allServiceIDs.contains("opencodego") && ProviderID.allServiceIDs.contains("opencode"))
         #expect(list[3]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.sub).map(ServiceJSON.string)))
         #expect(list[4]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.payg).map(ServiceJSON.string)))
     }

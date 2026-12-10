@@ -51,7 +51,8 @@ struct ServiceExportTests {
     @Test func everyDemoProviderIsConnectedAndServed() async {
         await withDemo { collector in
             let dataset = collector.dataset()
-            #expect(dataset.reports.map(\.id) == ProviderID.allCases.map(\.rawValue))
+            #expect(dataset.reports.map(\.id) == ProviderID.allServiceIDs)
+            #expect(dataset.known == ProviderID.allServiceIDs)
             for report in dataset.reports {
                 #expect(report.state == .connected, "\(report.id) is \(report.state)")
             }
@@ -59,6 +60,56 @@ struct ServiceExportTests {
             guard case .array(let rank) = json["rank"] else { Issue.record("no rank"); return }
             #expect(!rank.isEmpty)
             #expect(json["paid"] != nil)
+        }
+    }
+
+    /// User rule 2026-12-10: the Go subscription's limits are `opencodego`; `opencode` keeps only
+    /// the credit, which OpenCode Go and OpenCode Zen share.
+    @Test func openCodeIsServedAsItsGoLimitsAndItsCredit() async throws {
+        try await withDemo { collector in
+            let dataset = collector.dataset()
+            let ids = dataset.reports.map(\.id)
+            let goIndex = try #require(ids.firstIndex(of: "opencodego"))
+            #expect(ids[goIndex + 1] == "opencode")
+            let go = dataset.reports[goIndex]
+            let credit = dataset.reports[goIndex + 1]
+
+            #expect(go.windows.map(\.id) == ["5h", "7d", "month"])
+            #expect(go.money.isEmpty)
+            #expect(go.billing == .sub)
+            #expect(credit.windows.isEmpty)
+            #expect(credit.money.map(\.id) == ["credit"])
+            #expect(credit.billing == .sub)
+            #expect(credit.sessionSeconds == nil)
+            // One key, one poll: the same state and freshness on both.
+            #expect(go.state == credit.state)
+            #expect(go.updated == credit.updated)
+            #expect(go.stale == credit.stale)
+
+            // Everything built from windows names the Go plan; the credit is never ranked or paced.
+            let all = ServiceSnapshot.all(dataset.reports, now: dataset.now)
+            guard case .array(let rank) = all["rank"] else { Issue.record("no rank"); return }
+            let ranked = rank.compactMap { row -> String? in
+                guard case .array(let cells) = row else { return nil }
+                return cells.first?.stringValue
+            }
+            #expect(ranked.contains("opencodego"))
+            #expect(!ranked.contains("opencode"))
+            #expect(all["providers"]?["opencodego"]?["windows"] != nil)
+            #expect(all["providers"]?["opencodego"]?["money"] == nil)
+            #expect(all["providers"]?["opencode"]?["money"] != nil)
+            #expect(all["providers"]?["opencode"]?["windows"] == nil)
+            #expect(all["providers"]?["opencode"]?["avail"] == nil)
+
+            let paceText = ServiceSnapshot.pace(dataset.reports, now: dataset.now).encoded
+            let weeklyText = ServiceSnapshot.weeklyPace(dataset.reports, now: dataset.now).encoded
+            #expect(!paceText.contains(#""opencode""#))
+            #expect(!weeklyText.contains(#""opencode""#))
+
+            // The credit stays sub_based: never in the payg output.
+            let payg = ServiceSnapshot.payg(dataset.reports, now: dataset.now)
+            #expect(payg["providers"]?["opencode"] == nil)
+            #expect(payg["providers"]?["opencodego"] == nil)
         }
     }
 
