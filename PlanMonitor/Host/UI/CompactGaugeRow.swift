@@ -18,6 +18,9 @@ struct CompactGaugeRow: View {
     /// What the bar draws when it differs from the printed figure (Alibaba's virtual week, a zoom of
     /// the month: the bar is the zoomed fill, the figure the month's %). `nil` draws `fraction`.
     var barFraction: Double? = nil
+    /// A monthly gauge: its reset is written as a date, "10/ene/2027", until it is under seven
+    /// days away (`ResetCaption.monthlyDate`).
+    var monthly = false
     var dimmed = false
 
     /// Fixed right-aligned columns, so the figures line up across every provider's section. The
@@ -39,10 +42,14 @@ struct CompactGaugeRow: View {
                 Text(verbatim: Self.percentText(clamped))
                     .font(.caption.monospacedDigit())
                     .frame(width: Self.percentWidth, alignment: .trailing)
-                Text(verbatim: Self.resetText(resetsAt) ?? "")
+                Text(verbatim: Self.resetText(resetsAt, monthly: monthly) ?? "")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // A monthly date ("10/ene/2027") measures 56–66pt, more than the column's 58:
+                    // drawn at its own width it is never cut to "…" and at most fills the 8pt
+                    // gap on its left, so the columns stay where they are.
+                    .fixedSize()
                     .frame(width: Self.resetWidth, alignment: .trailing)
             }
             // The whole row width, as wide as the dropdowns' bars.
@@ -82,11 +89,15 @@ struct CompactGaugeRow: View {
     /// "42m" under an hour, "2h 05m" under a day, otherwise the weekday and time ("thu 9:00"),
     /// in `ResetCaption.formattedMoment`'s style. Nothing for a missing or past date, or for a
     /// window that has not started (its reset is just "now plus the window" and would move
-    /// with every poll).
-    static func resetText(_ date: Date?, now: Date = Date()) -> String? {
+    /// with every poll). A monthly gauge seven days or more from its reset prints the date
+    /// instead, "10/ene/2027".
+    static func resetText(_ date: Date?, monthly: Bool = false, now: Date = Date()) -> String? {
         guard let date else { return nil }
         let remaining = date.timeIntervalSince(now)
         guard remaining > 0, !ResetCaption.isUnstartedWindow(date, now: now) else { return nil }
+        if monthly, let day = ResetCaption.monthlyDate(date, now: now) {
+            return day
+        }
         let totalMinutes = max(1, Int((remaining / 60).rounded(.down)))
         if totalMinutes < 60 {
             return "\(totalMinutes)m"

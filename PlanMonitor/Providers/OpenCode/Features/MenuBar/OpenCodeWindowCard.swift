@@ -9,7 +9,7 @@ struct OpenCodeWindowCard: View {
         case none
         /// `monday 0:00` — the weekly window.
         case weekdayAndTime
-        /// `22 Nov` — the monthly window.
+        /// The monthly window: `22/nov/2026`, or `22 Nov` once it is under seven days away.
         case day
     }
 
@@ -91,7 +91,7 @@ struct OpenCodeWindowCard: View {
             time.dateFormat = "H:mm"
             return "\(weekday.string(from: date).lowercased()) \(time.string(from: date))"
         case .day:
-            return date.formatted(.dateTime.day().month(.abbreviated))
+            return ResetCaption.monthlyDate(date) ?? date.formatted(.dateTime.day().month(.abbreviated))
         }
     }
 }

@@ -30,6 +30,28 @@ struct ResetCaption: View {
         return windows.contains { abs(remaining - $0) <= 60 }
     }
 
+    /// A monthly gauge's deadline as "10/ene/2027" (user rule, 2026-12-10): seven days or more
+    /// away, a weekday and a time say nothing. Nil nearer than that — the caller keeps the form
+    /// it already had. Day and year are fixed digits in a fixed order, never the locale's; only
+    /// the month's short name is the language's, lowercased and without a dot, as the weekday is.
+    static func monthlyDate(_ date: Date, now: Date = Date(), locale: Locale = .current) -> String? {
+        guard date.timeIntervalSince(now) >= 7 * 24 * 3600 else { return nil }
+        let gregorian = Calendar(identifier: .gregorian)
+        let digits = DateFormatter()
+        digits.locale = Locale(identifier: "en_US_POSIX")
+        digits.calendar = gregorian
+        let name = DateFormatter()
+        name.locale = locale
+        name.calendar = gregorian
+        name.dateFormat = "MMM"
+        digits.dateFormat = "dd"
+        let day = digits.string(from: date)
+        digits.dateFormat = "yyyy"
+        let year = digits.string(from: date)
+        let month = name.string(from: date).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return "\(day)/\(month)/\(year)"
+    }
+
     static func formattedMoment(_ date: Date) -> String {
         let weekdayFormatter = DateFormatter()
         weekdayFormatter.locale = .current

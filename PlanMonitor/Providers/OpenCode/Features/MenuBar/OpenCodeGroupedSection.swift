@@ -70,7 +70,8 @@ struct OpenCodeGroupedSection: View {
                     String(localized: "Monthly limit"),
                     window,
                     segments: OpenCodeGoUsage.monthlyDays(endingAt: window.resetsAt),
-                    duration: OpenCodeGoUsage.monthlyDuration(endingAt: window.resetsAt)
+                    duration: OpenCodeGoUsage.monthlyDuration(endingAt: window.resetsAt),
+                    monthly: true
                 )
             }
             if let error = viewModel.errorMessage {
@@ -85,7 +86,8 @@ struct OpenCodeGroupedSection: View {
         _ title: String,
         _ window: OpenCodeGoWindow,
         segments: Int? = nil,
-        duration: TimeInterval? = nil
+        duration: TimeInterval? = nil,
+        monthly: Bool = false
     ) -> some View {
         let used = window.effectivePercent / 100
         return CompactGaugeRow(
@@ -94,7 +96,8 @@ struct OpenCodeGroupedSection: View {
             color: OpenCodeSeverity(used).color,
             resetsAt: window.resetsAt,
             segments: segments,
-            marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: duration)
+            marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: duration),
+            monthly: monthly
         )
     }
 

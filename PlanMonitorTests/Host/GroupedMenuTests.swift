@@ -88,6 +88,44 @@ struct GroupedMenuTests {
         #expect(!text.contains("h "))
     }
 
+    /// User rule, 2026-12-10: a monthly gauge prints its reset as "10/ene/2027" until it is
+    /// under seven days away; from there it reads like every other row.
+    @Test func aMonthlyGaugePrintsTheDateUntilTheLastSevenDays() throws {
+        let reset = now.addingTimeInterval(31 * 24 * 3600)
+        let text = try #require(CompactGaugeRow.resetText(reset, monthly: true, now: now))
+        #expect(text == ResetCaption.monthlyDate(reset, now: now))
+        let parts = text.split(separator: "/")
+        #expect(parts.count == 3)
+        #expect(parts.first?.count == 2)
+        #expect(parts.last?.count == 4)
+
+        // Seven days and a few minutes: still the date. Just under seven days: the weekday.
+        let atSeven = now.addingTimeInterval(7 * 24 * 3600 + 300)
+        let atSevenText = try #require(CompactGaugeRow.resetText(atSeven, monthly: true, now: now))
+        #expect(atSevenText.contains("/"))
+        let near = try #require(CompactGaugeRow.resetText(now.addingTimeInterval(7 * 24 * 3600 - 300), monthly: true, now: now))
+        #expect(near.contains(":"))
+        #expect(!near.contains("/"))
+        #expect(CompactGaugeRow.resetText(now.addingTimeInterval(2 * 3600 + 5 * 60), monthly: true, now: now) == "2h 05m")
+    }
+
+    /// Day and year are fixed digits; the month is the language's short name, lowercase, no dot.
+    @Test func theMonthIsTheLanguagesShortName() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let reset = calendar.date(from: DateComponents(year: 2027, month: 1, day: 10, hour: 12))!
+        let before = reset.addingTimeInterval(-20 * 24 * 3600)
+        #expect(ResetCaption.monthlyDate(reset, now: before, locale: Locale(identifier: "es_ES")) == "10/ene/2027")
+        #expect(ResetCaption.monthlyDate(reset, now: before, locale: Locale(identifier: "en_US")) == "10/jan/2027")
+    }
+
+    /// Every other row keeps the weekday and time, however far its reset is.
+    @Test func otherGaugesNeverPrintADate() throws {
+        let text = try #require(CompactGaugeRow.resetText(now.addingTimeInterval(31 * 24 * 3600), now: now))
+        #expect(!text.contains("/"))
+        #expect(ResetCaption.monthlyDate(now.addingTimeInterval(6 * 24 * 3600), now: now) == nil)
+    }
+
     @Test func nothingForAPastMissingOrUnstartedWindow() {
         #expect(CompactGaugeRow.resetText(nil, now: now) == nil)
         #expect(CompactGaugeRow.resetText(now.addingTimeInterval(-60), now: now) == nil)

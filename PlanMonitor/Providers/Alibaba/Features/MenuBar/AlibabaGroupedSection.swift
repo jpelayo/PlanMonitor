@@ -58,7 +58,8 @@ struct AlibabaGroupedSection: View {
                     color: AlibabaSeverity(used).color,
                     resetsAt: window.resetsAt,
                     segments: window.segments ?? 1,
-                    marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.duration)
+                    marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.duration),
+                    monthly: window.isMonthly
                 )
             }
             if let error = viewModel.errorMessage {
