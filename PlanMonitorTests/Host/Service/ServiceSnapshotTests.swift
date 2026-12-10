@@ -155,24 +155,24 @@ struct ServiceSnapshotTests {
         func window(_ id: String, used: Double, daysIn: Double, duration: TimeInterval) -> ServiceWindow {
             ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(duration - daysIn * 86_400), duration: duration, marker: true)
         }
-        // Week under (20% at half), month over (80% at half).
-        let overMonth = ServiceProviderReport(id: "alibaba", state: .connected, windows: [
-            window("virtual_week", used: 20, daysIn: 3.5, duration: week), window("month", used: 80, daysIn: 15, duration: month),
+        // Week under (20% at half), month over (80% at half) — OpenCode Go's shape.
+        let overMonth = ServiceProviderReport(id: "opencode", state: .connected, windows: [
+            window("7d", used: 20, daysIn: 3.5, duration: week), window("month", used: 80, daysIn: 15, duration: month),
         ])
         // Week under, month under.
-        let calm = ServiceProviderReport(id: "opencode", state: .connected, windows: [
+        let calm = ServiceProviderReport(id: "other", state: .connected, windows: [
             window("7d", used: 25, daysIn: 3.5, duration: week), window("month", used: 40, daysIn: 15, duration: month),
         ])
         let weekly = ServiceSnapshot.weeklyPace([overMonth, calm], now: now)
-        #expect(weekly.encoded == #"{"over":{"alibaba":1.6},"under":{"opencode":0.8}}"#)
+        #expect(weekly.encoded == #"{"over":{"opencode":1.6},"under":{"other":0.8}}"#)
 
         let pace = ServiceSnapshot.pace([overMonth, calm], now: now)
         guard case .array(let over) = pace["over"], case .array(let under) = pace["under"] else { Issue.record("shape"); return }
         #expect(over.count == 1)
-        #expect(over.first?.encoded.hasPrefix(#"["alibaba","month",80,50,1.6"#) == true)
-        // The over-used month takes Alibaba's week off the under list; OpenCode keeps both.
+        #expect(over.first?.encoded.hasPrefix(#"["opencode","month",80,50,1.6"#) == true)
+        // The over-used month takes its week off the under list; the calm plan keeps both.
         #expect(under.count == 2)
-        #expect(under.allSatisfy { $0.encoded.hasPrefix(#"["opencode""#) })
+        #expect(under.allSatisfy { $0.encoded.hasPrefix(#"["other""#) })
     }
 
     @Test func everyProviderHasOneFixedBilling() {

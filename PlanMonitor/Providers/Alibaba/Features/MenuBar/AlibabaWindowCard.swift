@@ -15,7 +15,7 @@ struct AlibabaWindowCard: View {
     }
 
     private var paceFraction: Double? {
-        UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.markerDuration(at: Date()))
+        UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.duration)
     }
 
     private var percentText: String {
@@ -45,7 +45,7 @@ struct AlibabaWindowCard: View {
             if let resetsAt = window.resetsAt {
                 HStack {
                     Text(verbatim: "\(String(localized: "Resets")) \(formattedReset(resetsAt))")
-                    if window.isWeekly || window.isVirtual {
+                    if window.isWeekly {
                         Spacer()
                         Text(weekdayAndTime(resetsAt))
                     }

@@ -19,11 +19,11 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
     var resetsAt: Date?
     var usedCredits: Double?
     var totalCredits: Double?
-    /// Set only on the virtual week (`AlibabaVirtualWeek`): its length in days. Never in a reply.
-    var virtualDays: Int? = nil
+    /// Monthly window only: where the period starts, as `AlibabaPeriodStore` decided it (a plan's
+    /// first period is longer than a calendar month). Never in a reply; nil means the calendar month.
+    var periodStart: Date? = nil
 
     var id: String { key }
-    var isVirtual: Bool { virtualDays != nil }
 
     var usedPercent: Double { min(max(usedFraction, 0), 1) * 100 }
     var isExhausted: Bool { usedFraction >= 1 }
@@ -31,7 +31,7 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
     var effectivePercent: Double { isExhausted ? 100 : usedPercent }
 
     var isFiveHour: Bool { unit == .hour && count == 5 }
-    var isWeekly: Bool { !isVirtual && ((unit == .week && count == 1) || (unit == .day && count == 7)) }
+    var isWeekly: Bool { (unit == .week && count == 1) || (unit == .day && count == 7) }
     var isMonthly: Bool { unit == .month && count == 1 }
 
     /// Seconds a unit covers, for sorting and for the fixed-length windows.
@@ -48,8 +48,9 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
 
     var sortLength: TimeInterval { nominalSeconds }
 
-    /// The window's length, which with `resetsAt` places the pace marker. Months are calendar
-    /// months back from the reset in Alibaba's zone (UTC+8, where the reset falls at midnight).
+    /// The window's length, which with `resetsAt` places the pace marker. Months run from
+    /// `periodStart` when it is set, else one calendar month back from the reset in Alibaba's zone
+    /// (UTC+8, where the reset falls at midnight).
     var duration: TimeInterval? {
         switch unit {
         case .hour, .day, .week:
@@ -58,32 +59,21 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
             guard let resetsAt else { return nil }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = AlibabaUsage.resetZone
+            if let periodStart, periodStart < resetsAt { return resetsAt.timeIntervalSince(periodStart) }
             guard let start = calendar.date(byAdding: .month, value: -count, to: resetsAt) else { return nil }
             return resetsAt.timeIntervalSince(start)
         }
     }
 
-    /// The length the white marker uses, or nil when there is no honest marker: a plan's first period
-    /// can run longer than a month (the user's, 2026-12-10: reset 11 Jan, today before 11 Dec), and
-    /// before the calendar month starts its real start is unknown — a marker pinned at 0 would read
-    /// as "over-used" (pace 99.99) for any use at all.
-    func markerDuration(at now: Date) -> TimeInterval? {
-        guard let duration else { return nil }
-        if isMonthly, let resetsAt, now < resetsAt.addingTimeInterval(-duration) { return nil }
-        return duration
-    }
-
     /// One segment per day for the weekly and monthly bars; `nil` draws the plain bar.
     var segments: Int? {
-        if let virtualDays { return virtualDays }
         if isWeekly { return 7 }
         if isMonthly, let duration { return Int((duration / 86_400).rounded()) }
         return nil
     }
 
-    /// The Service id: `5h`, `7d`, `month`, `virtual_week`, else `<N><unit>`.
+    /// The Service id: `5h`, `7d`, `month`, else `<N><unit>`.
     var serviceID: String {
-        if isVirtual { return "virtual_week" }
         if isFiveHour { return "5h" }
         if isWeekly { return "7d" }
         if isMonthly { return "month" }
@@ -92,7 +82,6 @@ nonisolated struct AlibabaWindow: Codable, Equatable, Sendable, Identifiable {
 
     /// The card title.
     var title: String {
-        if isVirtual { return String(localized: "Virtual weekly limit") }
         if isFiveHour { return String(localized: "5-hour limit") }
         if isWeekly { return String(localized: "Weekly limit") }
         if isMonthly { return String(localized: "Monthly limit") }

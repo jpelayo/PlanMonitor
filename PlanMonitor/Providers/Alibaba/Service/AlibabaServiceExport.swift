@@ -1,6 +1,6 @@
 import Foundation
 
-/// Alibaba for the Service: each Token Plan window (`5h`, `7d`, `month`, `virtual_week`, else `<N><unit>`) with the
+/// Alibaba for the Service: each Token Plan window (`5h`, `7d`, `month`, else `<N><unit>`) with the
 /// white marker the dropdown draws, from the same `AlibabaWindow.duration`. Credits are not money
 /// and are not exported; the schema is unchanged.
 extension AlibabaViewModel {
@@ -20,16 +20,14 @@ extension AlibabaViewModel {
         }
         guard state == .connected else { return ServiceProviderReport(id: id, state: state, error: error) }
 
-        // The virtual week too (`virtual_week`), so get_weekly_pace has Alibaba in its 7-day weeks.
-        // No marker (so no expected/pace) where the dropdown draws none: a month whose start is unknown.
-        let now = Date()
-        let windows = displayedWindows.map { window in
+        // The plan's own windows only: the virtual week is a zoom of the month, with no quota.
+        let windows = usage.windows.map { window in
             ServiceWindow(
                 id: window.serviceID,
                 used: window.effectivePercent,
                 resetsAt: window.resetsAt,
                 duration: window.duration,
-                marker: window.markerDuration(at: now) != nil
+                marker: true
             )
         }
         return ServiceProviderReport(

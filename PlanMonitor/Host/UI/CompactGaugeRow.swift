@@ -15,6 +15,9 @@ struct CompactGaugeRow: View {
     var segments: Int? = nil
     /// The white pace marker, 0…1 (`UsageWindowKind.elapsedFraction`), as the dropdown passes it.
     var marker: Double? = nil
+    /// What the bar draws when it differs from the printed figure (Alibaba's virtual week, a zoom of
+    /// the month: the bar is the zoomed fill, the figure the month's %). `nil` draws `fraction`.
+    var barFraction: Double? = nil
     var dimmed = false
 
     /// Fixed right-aligned columns, so the figures line up across every provider's section. The
@@ -43,7 +46,7 @@ struct CompactGaugeRow: View {
                     .frame(width: Self.resetWidth, alignment: .trailing)
             }
             // The whole row width, as wide as the dropdowns' bars.
-            bar(clamped)
+            bar(Self.clamped(barFraction ?? fraction))
         }
         // With the sections' 4pt spacing, 8pt between rows.
         .padding(.top, 4)

@@ -40,7 +40,10 @@ struct AlibabaMenuBarView: View {
                         .frame(maxWidth: .infinity)
                 }
             } else {
-                ForEach(viewModel.displayedWindows) { window in
+                if let zoom = viewModel.virtualWeek {
+                    AlibabaVirtualWeekCard(zoom: zoom)
+                }
+                ForEach(viewModel.usage.windows) { window in
                     AlibabaWindowCard(window: window)
                 }
             }

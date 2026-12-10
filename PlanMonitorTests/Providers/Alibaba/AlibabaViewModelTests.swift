@@ -95,7 +95,11 @@ struct AlibabaViewModelTests {
             AlibabaSnapshotStore(defaults: defaults).save(usage: usage, lastUpdated: Date())
             let viewModel = AlibabaViewModel(defaults: defaults, runner: FakeAlibabaRunner(result: .failure(.timedOut)))
             await viewModel.resume()
-            #expect(viewModel.usage == usage)
+            // The reply's figures, plus the period start the view model decides (`AlibabaPeriodStore`).
+            var restored = viewModel.usage
+            #expect(restored.windows.first?.periodStart != nil)
+            restored.windows[0].periodStart = nil
+            #expect(restored == usage)
             await viewModel.suspend()
         }
     }

@@ -39,7 +39,18 @@ struct AlibabaGroupedSection: View {
                 GroupedSectionNote(text: String(localized: "No usage data yet"))
             }
         } else {
-            ForEach(viewModel.displayedWindows) { window in
+            if let zoom = viewModel.virtualWeek {
+                // The month, zoomed: the month's figure, the zoomed bar, no reset of its own.
+                CompactGaugeRow(
+                    title: String(localized: "Virtual weekly limit"),
+                    fraction: zoom.monthPercent / 100,
+                    color: AlibabaSeverity(zoom.monthPercent / 100).color,
+                    segments: zoom.days,
+                    marker: zoom.marker,
+                    barFraction: zoom.fill
+                )
+            }
+            ForEach(viewModel.usage.windows) { window in
                 let used = window.effectivePercent / 100
                 CompactGaugeRow(
                     title: window.title,
@@ -47,7 +58,7 @@ struct AlibabaGroupedSection: View {
                     color: AlibabaSeverity(used).color,
                     resetsAt: window.resetsAt,
                     segments: window.segments ?? 1,
-                    marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.markerDuration(at: Date()))
+                    marker: UsageWindowKind.elapsedFraction(resetsAt: window.resetsAt, duration: window.duration)
                 )
             }
             if let error = viewModel.errorMessage {

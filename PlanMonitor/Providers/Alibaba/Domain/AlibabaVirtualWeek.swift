@@ -1,136 +1,85 @@
 import Foundation
 
-/// Where the virtual week starts: the monthly counter's value at the week's start, as near as the
-/// app saw it, plus the last reading so the next week can start from it. Persisted per install.
-nonisolated struct AlibabaWeekBaseline: Codable, Equatable, Sendable {
-    var monthResetsAt: Date
-    var weekStart: Date
-    /// The monthly used fraction (0–1) at the week's start.
-    var baseline: Double
-    var lastUsed: Double
-    var lastAt: Date
-}
-
-/// A weekly gauge carved out of the monthly Token Plan window (user request, 2026-12-09: "monthly
-/// is too small to see"). Alibaba reports no week; this one is ours and says so in its title.
+/// The virtual week: the monthly gauge, **zoomed** (user spec, 2026-12-10: "zoom to try to get the
+/// white line and the use line inside the gauge with min 7 days max 14 days of zooming, has no week
+/// %, just month %, so the gauge shows it + one day on each side").
 ///
-/// - Weeks are cut backward from the reset, 7 days each, so the last one ends with the month.
-///   The month is one calendar month back from the reset (UTC+8); its first 0–3 days form a short
-///   head week. A plan's first period can start before that (the user's, 2026-12-10, resets on
-///   11 Jan with today before 11 Dec): those days get ordinary 7-day weeks too.
-/// - A week's quota is what the month has left when the week starts, spread evenly over the time
-///   left to the reset: `(1 - baseline) × weekLength / (reset - weekStart)`. So the two markers
-///   agree: a week spent exactly on its line lands the month exactly at 100% at the reset, an
-///   under-used month gives the next weeks more room and an over-used one less (2026-12-10, user
-///   request: the pace must make sense at both levels). It needs no period start, so it also works
-///   in a first period longer than a month.
-/// - Its use is the monthly fraction gained since the week began. The start value is the last
-///   reading before the week (or 0 in the month's first week); with none, the week's first reading
-///   — so a fresh install starts the week at 0%.
-nonisolated enum AlibabaVirtualWeek {
+/// It has no quota, no percentage and no reset of its own. Everything is in days of the month, from
+/// its start (one calendar month back from the reset, UTC+8):
+/// - white line `L` = days elapsed, 0…D — the month bar's white line;
+/// - use line `U` = used fraction × D — where the month bar's fill ends.
+///
+/// The window is whole days: `floor(min(L, U)) − 1` … `ceil(max(L, U)) + 1`, widened evenly to 7
+/// days (the odd day on the right), capped at 14 around the white line (extending toward the use
+/// line), and shifted to lie inside the month. The bar draws both lines in that window; the figure
+/// printed is the month's used %.
+nonisolated struct AlibabaVirtualWeek: Equatable, Sendable {
+    static let minDays = 7
+    static let maxDays = 14
     static let day: TimeInterval = 86_400
-    /// Two dates naming the same boundary (the gateway's reset could drift by seconds).
-    private static let tolerance: TimeInterval = 3600
 
-    struct Span: Equatable {
-        var monthStart: Date
-        var monthEnd: Date
-        var start: Date
-        var end: Date
-        var days: Int { Int(((end.timeIntervalSince(start)) / AlibabaVirtualWeek.day).rounded()) }
-        /// The week's share of what the month has left at its start (`remaining`, a fraction).
-        func share(remaining: Double) -> Double {
-            let left = monthEnd.timeIntervalSince(start)
-            guard left > 0 else { return 0 }
-            return max(remaining, 0) * end.timeIntervalSince(start) / left
-        }
-    }
+    /// The month's used share within the window, 0…1.
+    var fill: Double
+    /// The month's white line within the window, 0…1.
+    var marker: Double
+    /// The window's first and last day of the month (day 0 is the month's start).
+    var from: Int
+    var to: Int
+    /// The month's own figure: the one printed, and the severity colour's input.
+    var monthPercent: Double
+    var monthExhausted: Bool
 
-    /// The monthly window a virtual week is made from: only when the plan has no real weekly one.
-    static func source(in usage: AlibabaUsage) -> AlibabaWindow? {
-        guard !usage.windows.contains(where: \.isWeekly) else { return nil }
-        return usage.windows.first(where: \.isMonthly)
-    }
+    var days: Int { to - from }
 
-    static func span(month: AlibabaWindow, at now: Date) -> Span? {
-        guard let end = month.resetsAt, let duration = month.duration, duration > 0, now < end else { return nil }
-        let start = end.addingTimeInterval(-duration)
-        // Whole weeks between now's week end and the reset: now lies in [weekEnd - 7d, weekEnd).
-        let weeksAfter = (end.timeIntervalSince(now) / (7 * day)).rounded(.up) - 1
-        let weekEnd = end.addingTimeInterval(-weeksAfter * 7 * day)
-        var weekStart = weekEnd.addingTimeInterval(-7 * day)
-        if weekStart < start, now >= start { weekStart = start }
-        return Span(monthStart: start, monthEnd: end, start: weekStart, end: weekEnd)
-    }
-
-    /// The stored baseline moved to the reading `used` (monthly fraction) taken at `now`.
-    static func advance(_ stored: AlibabaWeekBaseline?, month: AlibabaWindow, at now: Date) -> AlibabaWeekBaseline? {
-        guard let span = span(month: month, at: now) else { return nil }
-        let used = month.usedFraction
-        let sameMonth = stored.map { same($0.monthResetsAt, span.monthEnd) } ?? false
-        let baseline: Double
-        if let stored, sameMonth, same(stored.weekStart, span.start) {
-            baseline = stored.baseline
-        } else if same(span.start, span.monthStart) {
-            baseline = 0
-        } else if let stored, sameMonth, stored.lastAt < span.start {
-            baseline = stored.lastUsed
-        } else {
-            baseline = used
-        }
-        return AlibabaWeekBaseline(
-            monthResetsAt: span.monthEnd,
-            weekStart: span.start,
-            baseline: min(baseline, used),
-            lastUsed: used,
-            lastAt: now
+    /// Only for a plan with a monthly window that has a reset and no real weekly window.
+    static func make(usage: AlibabaUsage, now: Date) -> AlibabaVirtualWeek? {
+        guard !usage.windows.contains(where: \.isWeekly),
+              let month = usage.windows.first(where: \.isMonthly),
+              let resetsAt = month.resetsAt,
+              let duration = month.duration, duration > 0 else { return nil }
+        let monthDays = Int((duration / day).rounded())
+        guard monthDays >= minDays else { return nil }
+        let start = resetsAt.addingTimeInterval(-duration)
+        let elapsed = min(max(now.timeIntervalSince(start) / day, 0), Double(monthDays))
+        let used = min(max(month.usedFraction, 0), 1) * Double(monthDays)
+        let (from, to) = window(whiteLine: elapsed, useLine: used, monthDays: monthDays)
+        let width = Double(to - from)
+        return AlibabaVirtualWeek(
+            fill: min(max((used - Double(from)) / width, 0), 1),
+            marker: min(max((elapsed - Double(from)) / width, 0), 1),
+            from: from,
+            to: to,
+            monthPercent: month.effectivePercent,
+            monthExhausted: month.isExhausted
         )
     }
 
-    /// The virtual week as a window, or nil when the baseline is not this week's.
-    static func window(month: AlibabaWindow, baseline: AlibabaWeekBaseline, at now: Date) -> AlibabaWindow? {
-        guard let span = span(month: month, at: now),
-              same(baseline.monthResetsAt, span.monthEnd),
-              same(baseline.weekStart, span.start) else { return nil }
-        let gained = max(month.usedFraction - baseline.baseline, 0)
-        let share = span.share(remaining: 1 - baseline.baseline)
-        return AlibabaWindow(
-            key: "virtualWeek",
-            count: span.days,
-            unit: .day,
-            // A month already used up at the week's start leaves the week nothing: exhausted.
-            usedFraction: share > 0 ? gained / share : 1,
-            resetsAt: span.end,
-            usedCredits: month.totalCredits.map { gained * $0 },
-            totalCredits: month.totalCredits.map { $0 * share },
-            virtualDays: span.days
-        )
-    }
-
-    private static func same(_ a: Date, _ b: Date) -> Bool {
-        abs(a.timeIntervalSince(b)) < tolerance
-    }
-}
-
-/// The baseline in the defaults, beside the snapshot.
-struct AlibabaWeekBaselineStore {
-    static let key = "alibaba.virtualWeek.v1"
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
-    func load() -> AlibabaWeekBaseline? {
-        guard let data = defaults.data(forKey: Self.key) else { return nil }
-        return try? JSONDecoder().decode(AlibabaWeekBaseline.self, from: data)
-    }
-
-    func save(_ baseline: AlibabaWeekBaseline?) {
-        guard let baseline, let data = try? JSONEncoder().encode(baseline) else {
-            defaults.removeObject(forKey: Self.key)
-            return
+    /// The zoom window in whole days of the month, `from < to`, 7…14 days long, inside 0…monthDays.
+    static func window(whiteLine: Double, useLine: Double, monthDays: Int) -> (Int, Int) {
+        var from = Int(min(whiteLine, useLine).rounded(.down)) - 1
+        var to = Int(max(whiteLine, useLine).rounded(.up)) + 1
+        if to - from < minDays {
+            let extra = minDays - (to - from)
+            from -= extra / 2
+            to += extra - extra / 2
+        } else if to - from > maxDays {
+            // Keep the white line in view; the bar then reads empty (use far behind) or full (far ahead).
+            if useLine > whiteLine {
+                from = Int(whiteLine.rounded(.down)) - 1
+                to = from + maxDays
+            } else {
+                to = Int(whiteLine.rounded(.up)) + 1
+                from = to - maxDays
+            }
         }
-        defaults.set(data, forKey: Self.key)
+        if from < 0 {
+            to -= from
+            from = 0
+        }
+        if to > monthDays {
+            from -= to - monthDays
+            to = monthDays
+        }
+        return (max(from, 0), to)
     }
 }
