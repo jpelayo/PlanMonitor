@@ -150,11 +150,11 @@ struct ServiceRouterTests {
     @Test func toolsAreListed() async {
         let tools = body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))?["result"]?["tools"]
         guard case .array(let list) = tools else { Issue.record("no tools"); return }
-        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_weekly_pace", "get_sub_usage", "get_payg_usage", "list_providers"])
+        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_sub_usage", "get_payg_usage", "list_providers"])
         #expect(list[0]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allServiceIDs.map(ServiceJSON.string)))
         #expect(ProviderID.allServiceIDs.contains("opencodego") && ProviderID.allServiceIDs.contains("opencode"))
-        #expect(list[3]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.sub).map(ServiceJSON.string)))
-        #expect(list[4]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.payg).map(ServiceJSON.string)))
+        #expect(list[2]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.sub).map(ServiceJSON.string)))
+        #expect(list[3]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.payg).map(ServiceJSON.string)))
     }
 
     @Test func getUsageIsTheWholeAndGetPaceTheSplit() async {
@@ -171,10 +171,16 @@ struct ServiceRouterTests {
         let http = body(await router(.rpc).respond(to: request("GET", "/v1/status/pace")))
         #expect(http?["under"] == pace?["under"])
 
-        let weekly = toolText(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_weekly_pace","arguments":{}}}"#))
-        #expect(weekly?.encoded == #"{"over":{},"under":{"claude":0.8}}"#)
-        let weeklyHTTP = body(await router(.rpc).respond(to: request("GET", "/v1/status/pace/weekly")))
-        #expect(weeklyHTTP == weekly)
+        // 10 points short of the line: any amount of requests.
+        #expect(pace?["requests"]?.encoded == #"{"claude":"ANY"}"#)
+        #expect(http?["requests"] == pace?["requests"])
+    }
+
+    /// Removed 2026-12-10 at the user's request: it could not show a plan with no 7-day window.
+    @Test func theWeeklyPaceToolIsGone() async {
+        let call = body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_weekly_pace","arguments":{}}}"#))
+        #expect(call?["error"]?["code"] == .int(-32602))
+        #expect(await router(.rpc).respond(to: request("GET", "/v1/status/pace/weekly")).status == 404)
     }
 
     func toolText(_ response: ServiceHTTPResponse) -> ServiceJSON? {

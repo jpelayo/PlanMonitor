@@ -121,6 +121,63 @@ nonisolated enum ServicePace {
         }
     }
 
+    // MARK: Requests
+
+    /// How many requests a plan can take now, from where its bars stand against their white lines
+    /// (user rule 2026-12-10): `NONE` more than 8 hours ahead of a line, `SOME` within 8 hours of
+    /// one, `ANY` more than 8 hours behind every one — weekly and monthly windows only. A used-up
+    /// window of any length is `NONE`, since nothing can be sent.
+    nonisolated enum Requests: String, Sendable {
+        case plenty = "ANY"
+        case few = "SOME"
+        case zero = "NONE"
+
+        var severity: Int {
+            switch self {
+            case .plenty: 0
+            case .few: 1
+            case .zero: 2
+            }
+        }
+    }
+
+    /// "Near the white line" is within 8 hours of it, either side (user rule 2026-12-10): a bar past
+    /// where its line will be in 8 hours is `NONE`, one short of where it was 8 hours ago is `ANY`.
+    static let requestsLead: TimeInterval = 8 * 3600
+
+    /// Only weekly and monthly windows are judged against their line (user rule 2026-12-10).
+    static let requestsShortestWindow: TimeInterval = 7 * 86_400
+
+    /// The plan's word: its worst window's. 5-hour windows and windows without a white line are not
+    /// judged against a line, so they only count once used up; a plan with no verdict at all gives `nil`.
+    static func requests(_ windows: [ServiceWindow], now: Date) -> Requests? {
+        var worst: Requests?
+        for window in windows {
+            let word: Requests
+            if Int((100 - window.used).rounded()) == 0 {
+                word = .zero
+            } else if let duration = window.duration, duration >= requestsShortestWindow,
+                      let fraction = expectedFraction(window, now: now) {
+                // Bar and line as time into the window. The 16-hour band sits 8 hours either side of
+                // the line and stays whole inside the window: the first 16 hours at its start, the
+                // last 16 at its end (user rule 2026-12-10: "in extremes use 16h").
+                let line = fraction * duration
+                let bar = window.used / 100 * duration
+                let lower = min(max(line - requestsLead, 0), duration - 2 * requestsLead)
+                if bar > lower + 2 * requestsLead {
+                    word = .zero
+                } else {
+                    // Nothing used is never "near the line", even while the band starts at 0.
+                    word = bar < lower || window.used <= 0 ? .plenty : .few
+                }
+            } else {
+                continue
+            }
+            if word.severity > (worst?.severity ?? -1) { worst = word }
+        }
+        return worst
+    }
+
     // MARK: Ranking
 
     nonisolated struct RankRow: Sendable, Equatable {

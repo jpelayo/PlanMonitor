@@ -147,41 +147,11 @@ nonisolated enum ServiceSnapshot {
     /// under = below, most room first. A bar exactly on the line is neither. A window is listed under
     /// only when every longer marked window of the same plan is under too (user request 2026-12-10:
     /// a week with room inside an over-used month has no real room; the month's row shows why).
-    /// MCP `get_weekly_pace` / `GET /v1/status/pace/weekly` (user request 2026-12-08: "just the pace"):
-    /// sub_based 7-day windows only — told by their length, so `7d`, `7d_opus`, `model_7d` and Google AI's
-    /// weekly buckets all count — as `{"over":{key:pace},"under":{key:pace}}`, nothing else. The key is
-    /// the provider id when it has one weekly window, `provider/window` when it has several.
     ///
-    /// Plans that also meter a longer window (OpenCode Go's month, Alibaba's month under its virtual
-    /// week) are judged on both (user request 2026-12-10): a week is "under" only when every longer
-    /// marked window is under too, "over" when either is over, and the figure is the higher pace —
-    /// the limit that will bind first. A week on track inside an over-used month still runs out.
-    static func weeklyPace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
-        var over: [(String, Double)] = []
-        var under: [(String, Double)] = []
-        for report in reports where report.billing == .sub && report.state == .connected {
-            let week = ServiceExportSupport.sevenDays
-            let weekly = report.windows.filter { $0.duration == week }
-            for window in weekly {
-                guard let own = paceState(window, now: now) else { continue }
-                let states = [own] + longerStates(than: window, in: report, now: now)
-                let key = weekly.count == 1 ? report.id : "\(report.id)/\(window.id)"
-                let pace = states.map(\.pace).max() ?? own.pace
-                if states.contains(where: \.over) {
-                    over.append((key, pace))
-                } else if states.allSatisfy(\.under) {
-                    under.append((key, pace))
-                }
-            }
-        }
-        over.sort { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
-        under.sort { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0 < $1.0 }
-        let members: ([(String, Double)]) -> ServiceJSON = { rows in
-            .object(rows.map { ServiceJSON.Member(key: $0.0, value: .decimal($0.1, places: 2)) })
-        }
-        return .object([("over", members(over)), ("under", members(under))])
-    }
-
+    /// `requests` (user rule 2026-12-10) is the recommendation per plan — `ServicePace.requests`:
+    /// `NONE` / `SOME` / `ANY` by where its bars stand against their white lines. It replaced
+    /// `get_weekly_pace`, which could not show a plan with no 7-day window (Alibaba's month).
+    ///
     /// The pace states of the provider's marked windows longer than `window` (its week for a 5-hour
     /// window, its month for a week).
     private static func longerStates(than window: ServiceWindow, in report: ServiceProviderReport, now: Date)
@@ -200,7 +170,11 @@ nonisolated enum ServiceSnapshot {
     static func pace(_ reports: [ServiceProviderReport], now: Date) -> ServiceJSON {
         var over: [PaceRow] = []
         var under: [PaceRow] = []
+        var requests: [ServiceJSON.Member] = []
         for report in reports where report.billing == .sub && report.state == .connected {
+            if let word = ServicePace.requests(report.windows, now: now) {
+                requests.append(ServiceJSON.Member(key: report.id, value: .string(word.rawValue)))
+            }
             for window in report.windows {
                 guard let fraction = ServicePace.expectedFraction(window, now: now) else { continue }
                 // Room in a window is only real when every longer window of the plan has room too.
@@ -225,6 +199,7 @@ nonisolated enum ServiceSnapshot {
             ("paceKeys", .array(paceKeys.map(ServiceJSON.string))),
             ("over", .array(over.map(paceRow))),
             ("under", .array(under.map(paceRow))),
+            ("requests", .object(requests)),
         ])
     }
 

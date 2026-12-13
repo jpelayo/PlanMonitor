@@ -129,23 +129,81 @@ struct ServiceSnapshotTests {
         #expect(json["paceKeys"] == .array(ServiceSnapshot.paceKeys.map(ServiceJSON.string)))
         let windowJSON = ServiceSnapshot.window(minimax.windows[0], now: now)
         #expect(windowJSON["over"] == .bool(true))
+        // 7 hours ahead of the line is near it; 25 hours ahead is not; 67 hours behind is well short.
+        #expect(json["requests"]?.encoded == #"{"minimax":"SOME","grok":"NONE","codex":"ANY"}"#)
     }
 
-    /// `get_weekly_pace`: just the weekly pace — weekly windows only, provider ids as keys, several
-    /// weekly limits as provider/window, nothing else in the object.
-    @Test func weeklyPaceIsJustThePace() {
-        let week: TimeInterval = 7 * 86_400
-        func window(_ id: String, used: Double, hoursIn: Double, duration: TimeInterval) -> ServiceWindow {
-            ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(duration - hoursIn * 3600), duration: duration, marker: true)
+    /// `get_pace`'s `requests` (user rule 2026-12-10): NONE more than 8 hours ahead of the white
+    /// line, SOME within 8 hours of it, ANY more than 8 hours behind — weekly and monthly windows
+    /// only; the plan's word is its worst window's.
+    @Test func requestsFollowTheWhiteLine() {
+        let month: TimeInterval = 30 * 86_400
+        func window(_ id: String, used: Double, hoursIn: Double, duration: TimeInterval = 7 * 86_400, marker: Bool = true) -> ServiceWindow {
+            ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(duration - hoursIn * 3600), duration: duration, marker: marker)
         }
-        let minimax = ServiceProviderReport(id: "minimax", state: .connected, windows: [
-            window("5h", used: 90, hoursIn: 1, duration: 5 * 3600), window("7d", used: 8, hoursIn: 6, duration: week),
-        ])
-        let claude = ServiceProviderReport(id: "claude", state: .connected, windows: [
-            window("7d", used: 20, hoursIn: 84, duration: week), window("7d_opus", used: 60, hoursIn: 84, duration: week),
-        ])
-        let json = ServiceSnapshot.weeklyPace([minimax, claude], now: now)
-        #expect(json.encoded == #"{"over":{"minimax":2.24,"claude/7d_opus":1.2},"under":{"claude/7d":0.4}}"#)
+        func plan(_ id: String, _ windows: [ServiceWindow], state: ServiceState = .connected) -> ServiceProviderReport {
+            ServiceProviderReport(id: id, state: state, windows: windows, billing: .sub)
+        }
+        let reports = [
+            plan("short", [window("7d", used: 20, hoursIn: 84)]),
+            plan("nearUnder", [window("7d", used: 47, hoursIn: 84)]),
+            plan("nearOver", [window("7d", used: 54, hoursIn: 84)]),
+            plan("past", [window("7d", used: 65, hoursIn: 84)]),
+            // The line is at 50%: it was at 45.2% 8 hours ago and will be at 54.8% in 8 hours.
+            plan("tenHoursAhead", [window("7d", used: 56, hoursIn: 84)]),
+            plan("tenHoursBehind", [window("7d", used: 44, hoursIn: 84)]),
+            // A 5-hour window is not judged against its line, only when used up.
+            plan("fiveHourBurst", [window("7d", used: 20, hoursIn: 84), window("5h", used: 95, hoursIn: 1, duration: 5 * 3600)]),
+            // The extremes: the band is the window's first 16 hours (9.5% of a week), then its last 16.
+            plan("fresh", [window("7d", used: 0, hoursIn: 2)]),
+            plan("freshUsed", [window("7d", used: 5, hoursIn: 2)]),
+            plan("freshBurst", [window("7d", used: 12, hoursIn: 2)]),
+            plan("lastHours", [window("7d", used: 85, hoursIn: 164)]),
+            plan("lastHoursAhead", [window("7d", used: 99, hoursIn: 162)]),
+            // The month decides when its week has room.
+            plan("monthPast", [window("7d", used: 20, hoursIn: 84), window("month", used: 80, hoursIn: 360, duration: month)]),
+            // No white line: counts only once used up.
+            plan("unmarkedHigh", [window("7d", used: 20, hoursIn: 84), window("5h", used: 97, hoursIn: 1, duration: 5 * 3600, marker: false)]),
+            plan("usedUp", [window("7d", used: 20, hoursIn: 84), window("5h", used: 100, hoursIn: 1, duration: 5 * 3600, marker: false)]),
+            // Used up beats "near the line".
+            plan("fullNearLine", [window("7d", used: 100, hoursIn: 165)]),
+            // Nothing to judge: absent.
+            plan("noLine", [window("5h", used: 50, hoursIn: 1, duration: 5 * 3600, marker: false)]),
+            plan("signedOut", [window("7d", used: 20, hoursIn: 84)], state: .signedOut),
+            ServiceProviderReport(id: "openrouter", state: .connected, money: [ServiceMoney(id: "credit", left: 5)]),
+        ]
+        let json = ServiceSnapshot.pace(reports, now: now)
+        #expect(json["requests"]?.encoded == #"{"short":"ANY","nearUnder":"SOME","nearOver":"SOME","past":"NONE","tenHoursAhead":"NONE","tenHoursBehind":"ANY","fiveHourBurst":"ANY","fresh":"ANY","freshUsed":"SOME","freshBurst":"NONE","lastHours":"ANY","lastHoursAhead":"SOME","monthPast":"NONE","unmarkedHigh":"ANY","usedUp":"NONE","fullNearLine":"NONE"}"#)
+        #expect(ServicePace.requests([], now: now) == nil)
+    }
+
+    /// The user's own reading of a real dropdown (2026-12-10): used % and white line % of each
+    /// plan's windows, and the word they expect. Alibaba — 8% with the line at 3% — "is a clear NONE".
+    @Test func requestsMatchTheUsersReading() {
+        let week: TimeInterval = 7 * 86_400
+        func window(_ id: String, used: Double, line: Double, duration: TimeInterval) -> ServiceWindow {
+            ServiceWindow(id: id, used: used, resetsAt: now.addingTimeInterval(duration * (1 - line / 100)), duration: duration, marker: true)
+        }
+        func plan(_ id: String, _ windows: [ServiceWindow]) -> ServiceProviderReport {
+            ServiceProviderReport(id: id, state: .connected, windows: windows, billing: .sub)
+        }
+        let reports = [
+            plan("claude", [window("7d", used: 63, line: 91.7, duration: week), window("7d_scoped", used: 62, line: 91.7, duration: week)]),
+            plan("codex", [window("7d", used: 17, line: 15.3, duration: week)]),
+            plan("grok", [window("7d", used: 100, line: 70.5, duration: week)]),
+            plan("opencodego", [
+                window("5h", used: 0, line: 30, duration: 5 * 3600), window("7d", used: 45, line: 51, duration: week),
+                window("month", used: 39, line: 59.7, duration: 30 * 86_400),
+            ]),
+            plan("googleai", [window("5h", used: 9, line: 37.7, duration: 5 * 3600), window("7d", used: 51, line: 65.6, duration: week)]),
+            plan("minimax", [window("5h", used: 0, line: 1.4, duration: 5 * 3600), window("7d", used: 99, line: 29.9, duration: week)]),
+            plan("alibaba", [window("month", used: 8, line: 2.9, duration: 31 * 86_400)]),
+        ]
+        let json = ServiceSnapshot.pace(reports, now: now)
+        #expect(json["requests"]?.encoded == #"{"claude":"ANY","codex":"SOME","grok":"NONE","opencodego":"ANY","googleai":"ANY","minimax":"NONE","alibaba":"NONE"}"#)
+        // Still NONE with fewer points between bar and line: 8 hours of a month are 1.1 points.
+        let early = plan("alibaba", [window("month", used: 4, line: 1.4, duration: 31 * 86_400)])
+        #expect(ServicePace.requests(early.windows, now: now) == .zero)
     }
 
     /// User request 2026-12-10: a plan metering a week and a month is judged on both.
@@ -163,9 +221,6 @@ struct ServiceSnapshotTests {
         let calm = ServiceProviderReport(id: "other", state: .connected, windows: [
             window("7d", used: 25, daysIn: 3.5, duration: week), window("month", used: 40, daysIn: 15, duration: month),
         ])
-        let weekly = ServiceSnapshot.weeklyPace([overMonth, calm], now: now)
-        #expect(weekly.encoded == #"{"over":{"opencode":1.6},"under":{"other":0.8}}"#)
-
         let pace = ServiceSnapshot.pace([overMonth, calm], now: now)
         guard case .array(let over) = pace["over"], case .array(let under) = pace["under"] else { Issue.record("shape"); return }
         #expect(over.count == 1)
@@ -173,6 +228,8 @@ struct ServiceSnapshotTests {
         // The over-used month takes its week off the under list; the calm plan keeps both.
         #expect(under.count == 2)
         #expect(under.allSatisfy { $0.encoded.hasPrefix(#"["other""#) })
+        // The same judgement in one word per plan.
+        #expect(pace["requests"]?.encoded == #"{"opencode":"NONE","other":"ANY"}"#)
     }
 
     @Test func everyProviderHasOneFixedBilling() {

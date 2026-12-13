@@ -101,10 +101,9 @@ struct ServiceExportTests {
             #expect(all["providers"]?["opencode"]?["windows"] == nil)
             #expect(all["providers"]?["opencode"]?["avail"] == nil)
 
-            let paceText = ServiceSnapshot.pace(dataset.reports, now: dataset.now).encoded
-            let weeklyText = ServiceSnapshot.weeklyPace(dataset.reports, now: dataset.now).encoded
-            #expect(!paceText.contains(#""opencode""#))
-            #expect(!weeklyText.contains(#""opencode""#))
+            let pace = ServiceSnapshot.pace(dataset.reports, now: dataset.now)
+            #expect(!pace.encoded.contains(#""opencode""#))
+            #expect(pace["requests"]?["opencodego"] != nil)
 
             // The credit stays sub_based: never in the payg output.
             let payg = ServiceSnapshot.payg(dataset.reports, now: dataset.now)
