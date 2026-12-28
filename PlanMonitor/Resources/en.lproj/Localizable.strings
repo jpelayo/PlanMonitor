@@ -459,6 +459,7 @@
 "PlanMonitor reads your Codex limits through the Codex command-line tool you're signed in to. Install adds a small helper so it can." = "PlanMonitor reads your Codex limits through the Codex command-line tool you're signed in to. Install adds a small helper so it can.";
 "Running codex…" = "Running codex…";
 "The codex command was not found. Install the Codex CLI." = "The codex command was not found. Install the Codex CLI.";
+"codex is installed but can't start on this Mac. Reinstall it with OpenAI's installer." = "codex is installed but can't start on this Mac. Reinstall it with OpenAI's installer.";
 "codex is not signed in. Run codex in Terminal and sign in." = "codex is not signed in. Run codex in Terminal and sign in.";
 "codex could not read your limits." = "codex could not read your limits.";
 "codex's reply has changed. Update PlanMonitor." = "codex's reply has changed. Update PlanMonitor.";

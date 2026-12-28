@@ -18,8 +18,15 @@ struct GoogleAIScriptTests {
         // CodexBar found agy ignores `1`: only the literal `true` turns auto-update off.
         #expect(text.contains("AGY_CLI_DISABLE_AUTO_UPDATE=true"))
         #expect(text.contains(#"BROWSER="$WORK/open""#))
-        #expect(text.contains(GoogleAIScript.agyNotFoundMarker))
-        #expect(text.contains("exit 127"))
+        #expect(text.contains("save 127 \(GoogleAIScript.agyNotFoundMarker)"))
+    }
+
+    /// v4: an agy outside the usual folders is found with the Terminal's own PATH.
+    @Test func agyIsFoundHoweverItWasInstalled() {
+        let text = GoogleAIScript.contents
+        #expect(text.contains(#"AGY="$(lookup agy "$COMMON")""#))
+        #expect(text.contains(#"MORE="$(terminal_path)"; AGY="$(lookup agy "$MORE")""#))
+        #expect(text.contains("${MORE:+$MORE:}"))
     }
 
     /// v2: answers from the saved report and refreshes it detached, so the run — and macOS's

@@ -31,10 +31,20 @@ nonisolated final class FakeGoogleAIRunner: GoogleAIScriptRunning, @unchecked Se
     private var _state: GoogleAIScriptState
     private var _result: Result<Data, GoogleAIRunError>
     private var _runs = 0
+    /// Answers run by run (1 is the first), for the tests that care which run brings what.
+    private let answer: (@Sendable (Int) -> GoogleAIScriptRun)?
+    private let delay: Duration?
 
-    init(state: GoogleAIScriptState = .installed, result: Result<Data, GoogleAIRunError> = .success(GoogleAIFixtures.report)) {
+    init(
+        state: GoogleAIScriptState = .installed,
+        result: Result<Data, GoogleAIRunError> = .success(GoogleAIFixtures.report),
+        delay: Duration? = nil,
+        answer: (@Sendable (Int) -> GoogleAIScriptRun)? = nil
+    ) {
         _state = state
         _result = result
+        self.delay = delay
+        self.answer = answer
     }
 
     var runs: Int { lock.withLock { _runs } }
@@ -48,11 +58,12 @@ nonisolated final class FakeGoogleAIRunner: GoogleAIScriptRunning, @unchecked Se
 
     func scriptState() -> GoogleAIScriptState { lock.withLock { _state } }
 
-    func run(timeout: TimeInterval) async throws(GoogleAIRunError) -> Data {
-        let result = lock.withLock { () -> Result<Data, GoogleAIRunError> in
+    func run(timeout: TimeInterval) async -> GoogleAIScriptRun {
+        let (run, result) = lock.withLock { () -> (Int, Result<Data, GoogleAIRunError>) in
             _runs += 1
-            return _result
+            return (_runs, _result)
         }
-        return try result.get()
+        if let delay { try? await Task.sleep(for: delay) }
+        return answer?(run) ?? GoogleAIScriptRun(result: result)
     }
 }

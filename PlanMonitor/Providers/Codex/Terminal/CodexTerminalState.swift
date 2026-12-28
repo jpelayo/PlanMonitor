@@ -16,6 +16,8 @@ nonisolated enum CodexTerminalError: Error, Equatable, Sendable {
     case scriptMissing
     /// The script found no `codex` executable (exit 127 with its marker).
     case codexNotFound
+    /// The script found `codex`, but the system could not start it (exit 126 with its marker).
+    case codexCannotStart
     /// codex answered the limits request with an error about signing in.
     case notSignedIn
     /// codex ran and failed for another reason.
@@ -30,7 +32,7 @@ nonisolated enum CodexTerminalError: Error, Equatable, Sendable {
     /// Worth retrying on the next cycle. The setup states are not: they need the user.
     var isTransient: Bool {
         switch self {
-        case .scriptMissing, .codexNotFound, .notSignedIn: false
+        case .scriptMissing, .codexNotFound, .codexCannotStart, .notSignedIn: false
         case .codexFailed, .reportChanged, .timedOut, .launchFailed: true
         }
     }
@@ -43,6 +45,8 @@ nonisolated enum CodexTerminalError: Error, Equatable, Sendable {
             String(localized: "The helper script is not installed.")
         case .codexNotFound:
             String(localized: "The codex command was not found. Install the Codex CLI.")
+        case .codexCannotStart:
+            String(localized: "codex is installed but can't start on this Mac. Reinstall it with OpenAI's installer.")
         case .notSignedIn:
             String(localized: "codex is not signed in. Run codex in Terminal and sign in.")
         case .codexFailed:

@@ -76,7 +76,19 @@ struct PlanTrackerApp: App {
             : UserUnixTaskAlibabaRunner()
         let alibaba = AlibabaViewModel(defaults: defaults, runner: alibabaRunner)
         let enabled = EnabledProviders(defaults: groupDefaults)
-        // The Service (plan: Service): read-only HTTP + MCP over what the view models already hold.
+        let coordinator = ProviderRuntimeCoordinator(
+            claude: claude,
+            codex: codex,
+            grok: grok,
+            openRouter: openRouter,
+            claudeAPI: claudeAPI,
+            openCode: openCode,
+            googleAI: googleAI,
+            miniMax: miniMax,
+            alibaba: alibaba
+        )
+        // The Service (plan: Service): HTTP + MCP over what the view models already hold. Only the
+        // MCP `refresh` tool starts a fetch, through the coordinator.
         // Isolated (test host, UI tests) it never listens.
         let collector = ServiceReportCollector(
             providers: enabled, claude: claude, codex: codex, grok: grok, openRouter: openRouter,
@@ -88,18 +100,8 @@ struct PlanTrackerApp: App {
             tokenStore: ServiceTokenStore(secureStore: secureStore),
             appVersion: Bundle.main.comboAppVersion,
             canListen: !launch.isIsolated,
+            refresh: ServiceRefresher(coordinator: coordinator, dataset: { collector.dataset() }).action,
             data: collector.source
-        )
-        let coordinator = ProviderRuntimeCoordinator(
-            claude: claude,
-            codex: codex,
-            grok: grok,
-            openRouter: openRouter,
-            claudeAPI: claudeAPI,
-            openCode: openCode,
-            googleAI: googleAI,
-            miniMax: miniMax,
-            alibaba: alibaba
         )
         let reviewer = ReviewerMode(
             providers: enabled,

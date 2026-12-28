@@ -15,6 +15,7 @@ typealias ServiceDataSource = @concurrent @Sendable () async -> ServiceDataset
 /// Holds the source where a main-actor owner keeps it, so it crosses to the listener as Sendable.
 nonisolated struct ServiceDataBox: Sendable {
     let fetch: ServiceDataSource
+    let refresh: ServiceRefreshAction?
 }
 
 nonisolated enum ServiceEndpoint: String, Sendable {
@@ -45,16 +46,25 @@ nonisolated struct ServiceRouter: Sendable {
     let tokenBox: ServiceTokenBox
     let appVersion: String
     let data: ServiceDataSource
+    /// Only the MCP endpoint's `refresh` tool uses it; the status port never starts anything.
+    let refresh: ServiceRefreshAction?
 
-    init(endpoint: ServiceEndpoint, tokenBox: ServiceTokenBox, appVersion: String, data: @escaping ServiceDataSource) {
+    init(
+        endpoint: ServiceEndpoint, tokenBox: ServiceTokenBox, appVersion: String,
+        refresh: ServiceRefreshAction? = nil, data: @escaping ServiceDataSource
+    ) {
         self.endpoint = endpoint
         self.tokenBox = tokenBox
         self.appVersion = appVersion
+        self.refresh = refresh
         self.data = data
     }
 
-    init(endpoint: ServiceEndpoint, token: String, appVersion: String, data: @escaping ServiceDataSource) {
-        self.init(endpoint: endpoint, tokenBox: ServiceTokenBox(token), appVersion: appVersion, data: data)
+    init(
+        endpoint: ServiceEndpoint, token: String, appVersion: String,
+        refresh: ServiceRefreshAction? = nil, data: @escaping ServiceDataSource
+    ) {
+        self.init(endpoint: endpoint, tokenBox: ServiceTokenBox(token), appVersion: appVersion, refresh: refresh, data: data)
     }
 
     var token: String { tokenBox.value }
@@ -139,6 +149,6 @@ nonisolated struct ServiceRouter: Sendable {
             // No SSE stream is offered: the spec lets a server answer GET with 405.
             return .error(405, "method", headers: [("Allow", "POST")])
         }
-        return await ServiceMCP(appVersion: appVersion, data: data).handle(request)
+        return await ServiceMCP(appVersion: appVersion, data: data, refresh: refresh).handle(request)
     }
 }

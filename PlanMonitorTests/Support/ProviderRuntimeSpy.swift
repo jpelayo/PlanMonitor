@@ -47,7 +47,15 @@ final class ProviderRuntimeSpy: ProviderRuntime {
         log?.recordDisabled(providerID)
     }
 
-    func refresh() async { refreshCount += 1 }
+    var isLoading = false
+    var isDemoMode = false
+    var refreshOutcome: ManualRefreshOutcome?
+    var refreshHook: (@MainActor () async -> Void)?
+
+    func refresh() async {
+        refreshCount += 1
+        await refreshHook?()
+    }
 
     func handleMemoryPressure(_ level: AppMemoryPressureLevel) async {
         memoryPressureCount += 1

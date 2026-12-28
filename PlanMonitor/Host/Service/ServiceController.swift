@@ -74,6 +74,7 @@ final class ServiceController {
         appVersion: String,
         canListen: Bool,
         interfaceProvider: @escaping () -> [ServiceAddresses.Interface] = ServiceAddresses.interfaces,
+        refresh: ServiceRefreshAction? = nil,
         data: @escaping ServiceDataSource
     ) {
         self.preferences = preferences
@@ -81,7 +82,7 @@ final class ServiceController {
         self.appVersion = appVersion
         self.canListen = canListen
         self.interfaceProvider = interfaceProvider
-        self.source = ServiceDataBox(fetch: data)
+        self.source = ServiceDataBox(fetch: data, refresh: refresh)
         preferences.onChange = { [weak self] in self?.apply() }
     }
 
@@ -194,7 +195,10 @@ final class ServiceController {
     private func startListener(_ endpoint: ServiceEndpoint, config: Config) {
         generation += 1
         let generation = generation
-        let router = ServiceRouter(endpoint: endpoint, tokenBox: tokenBox, appVersion: appVersion, data: source.fetch)
+        let router = ServiceRouter(
+            endpoint: endpoint, tokenBox: tokenBox, appVersion: appVersion,
+            refresh: endpoint == .mcp ? source.refresh : nil, data: source.fetch
+        )
         let listener = ServiceListener(
             host: ServiceAddresses.bindHost(for: config.network),
             port: UInt16(config.port),

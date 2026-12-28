@@ -10,6 +10,7 @@ actor MiniMaxPollingService {
     private var pollingTask: Task<Void, Never>?
     private var interval: TimeInterval = 300
     private var inFlight = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var consecutiveFailures = 0
     private var cycleGeneration = 0
     private var onUpdate: (@Sendable (MiniMaxUsage, Date) -> Void)?
@@ -72,7 +73,12 @@ actor MiniMaxPollingService {
 
     /// The manual Refresh: fetch now, then owe the automatic poll a full delay.
     func refreshNow() async {
-        await poll()
+        if inFlight {
+            // An automatic poll is already reading: its figures are the new ones, so wait for them.
+            await untilIdle()
+        } else {
+            await poll()
+        }
         restartCycle()
     }
 
@@ -81,7 +87,7 @@ actor MiniMaxPollingService {
     private func poll() async {
         guard !inFlight else { return }          // dedupe manual against scheduled
         inFlight = true
-        defer { inFlight = false }
+        defer { becomeIdle() }
 
         do {
             let usage = try await apiClient.fetchUsage()
@@ -94,6 +100,20 @@ actor MiniMaxPollingService {
             }
             onError?(apiError)
         }
+    }
+
+    /// Returns once no poll is in flight.
+    private func untilIdle() async {
+        while inFlight {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    private func becomeIdle() {
+        inFlight = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     // MARK: - Interruptible sleep

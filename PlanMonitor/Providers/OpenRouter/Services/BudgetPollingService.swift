@@ -19,6 +19,7 @@ actor OpenRouterBudgetPollingService {
     private var pollingTask: Task<Void, Never>?
     private var interval: TimeInterval = 300
     private var inFlight = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     // Slow-moving configuration is cached; fast-moving money is not. Cuts the steady
     // state from four calls to two.
@@ -137,7 +138,12 @@ actor OpenRouterBudgetPollingService {
     }
 
     func refreshNow() async {
-        await poll(force: true)
+        if inFlight {
+            // An automatic poll is already reading: its figures are the new ones, so wait for them.
+            await untilIdle()
+        } else {
+            await poll(force: true)
+        }
         // `poll` has already updated `consecutiveFailures`, so re-anchoring now recomputes a
         // plain interval after a success and a fresh backoff after a failure.
         restartCycle()
@@ -148,7 +154,7 @@ actor OpenRouterBudgetPollingService {
     private func poll(force: Bool) async {
         guard !inFlight else { return }          // dedupe manual against scheduled
         inFlight = true
-        defer { inFlight = false }
+        defer { becomeIdle() }
 
         let needsGuardrails = force || shouldRefreshGuardrails
 
@@ -264,6 +270,20 @@ actor OpenRouterBudgetPollingService {
         } catch {
             return .failure(.network(error.localizedDescription))
         }
+    }
+
+    /// Returns once no poll is in flight.
+    private func untilIdle() async {
+        while inFlight {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    private func becomeIdle() {
+        inFlight = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     // MARK: - Interruptible sleep

@@ -24,8 +24,11 @@ struct AlibabaScriptTests {
         #expect(script.contains(#"BROWSER="$WORK/open""#))
         #expect(script.contains(#""$WORK/xdg-open""#))
         #expect(script.contains("</dev/null"))
-        #expect(script.contains("echo \(AlibabaScript.blNotFoundMarker) >&2; exit 127"))
-        #expect(script.contains("echo \(AlibabaScript.nodeNotFoundMarker) >&2; exit 126"))
+        #expect(script.contains("save 127 \(AlibabaScript.blNotFoundMarker)"))
+        #expect(script.contains("save 126 \(AlibabaScript.nodeNotFoundMarker)"))
+        // However they were installed: the usual folders, then the Terminal's own PATH.
+        #expect(script.contains(#"MORE="$(terminal_path)"; BL="$(lookup bl "$MORE")""#))
+        #expect(script.contains(#"NODE="$(lookup node "$MORE")""#))
         #expect(script.contains("PlanMonitor-bl"))
         // Never the Google AI cache, and never a sign-in.
         #expect(!script.contains("PlanMonitor-agy"))

@@ -8,13 +8,15 @@ extension AlibabaViewModel {
         let state: ServiceState
         let error: String?
         switch (scriptState, lastError) {
-        case (.notInstalled, _), (.outdated, _):
+        // An outdated script still works, and the dropdown shows its figures: only a missing one is
+        // a setup state.
+        case (.notInstalled, _):
             state = .setupNeeded
             error = "scriptMissing"
-        case (.installed, let failure?) where failure.needsSetup:
+        case (_, let failure?) where failure.needsSetup:
             state = .setupNeeded
             error = Self.serviceCode(failure)
-        case (.installed, let failure):
+        case (_, let failure):
             state = usage.isEmpty && failure != nil ? .error : .connected
             error = failure.map(Self.serviceCode)
         }

@@ -19,7 +19,7 @@ struct SettingsWindowFitter: NSViewRepresentable {
     static let openingWidth: CGFloat = 620
     static let screenShare: CGFloat = 0.7
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> NSView { InitialFocusView() }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.fitIfNeeded(window: nsView.window, contentHeight: contentHeight)
@@ -78,9 +78,46 @@ struct SettingsWindowFitter: NSViewRepresentable {
                 forName: NSWindow.willCloseNotification,
                 object: window,
                 queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.fittedWindow = nil }
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    if let window { SettingsWindowFitter.returnToTop(window) }
+                    self?.fittedWindow = nil
+                }
             }
+        }
+    }
+
+    /// SwiftUI keeps the closed window with its scroll position and focus, so both are reset for
+    /// the next opening. AppKit, not SwiftUI state: a state change here would fit a closing window.
+    static func returnToTop(_ window: NSWindow) {
+        window.makeFirstResponder(window.initialFirstResponder)
+        guard let content = window.contentView, let scrollView = firstScrollView(in: content) else { return }
+        let clip = scrollView.contentView
+        let documentHeight = scrollView.documentView?.frame.height ?? 0
+        let top = clip.isFlipped
+            ? -clip.contentInsets.top
+            : documentHeight - clip.bounds.height + clip.contentInsets.top
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: top))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    static func firstScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView { return scrollView }
+        for subview in view.subviews {
+            if let found = firstScrollView(in: subview) { return found }
+        }
+        return nil
+    }
+
+    /// Takes the focus when the window opens (user report 2026-12-23: "settings starts scrolled to
+    /// bottom"). Otherwise macOS gives it to the first text field, the Service ports near the end
+    /// of the form, and scrolls down to show it.
+    final class InitialFocusView: NSView {
+        override var acceptsFirstResponder: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.initialFirstResponder = self
         }
     }
 }

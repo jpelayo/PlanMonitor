@@ -1,16 +1,23 @@
 import Foundation
 
+/// What one run gave, and when the script says its figures were read (`nil`: an older script, or a
+/// run that never got that far).
+nonisolated struct CodexTerminalRun: Sendable {
+    var result: Result<Data, CodexTerminalError>
+    var readAt: Date?
+}
+
 /// Runs the terminal helper script and returns what it printed. A protocol so tests and the
 /// isolated test host never run anything on the machine.
 nonisolated protocol CodexTerminalRunning: Sendable {
     func scriptState() -> CodexTerminalScriptState
-    func run(timeout: TimeInterval) async throws(CodexTerminalError) -> Data
+    func run(timeout: TimeInterval) async -> CodexTerminalRun
 }
 
 /// Under the test host and UI tests: nothing is installed, nothing is ever run.
 nonisolated struct NullCodexTerminalRunner: CodexTerminalRunning {
     func scriptState() -> CodexTerminalScriptState { .notInstalled }
-    func run(timeout: TimeInterval) async throws(CodexTerminalError) -> Data { throw .scriptMissing }
+    func run(timeout: TimeInterval) async -> CodexTerminalRun { CodexTerminalRun(result: .failure(.scriptMissing)) }
 }
 
 /// The real runner: `NSUserUnixTask` on the script in the app's Application Scripts folder.
@@ -33,15 +40,15 @@ nonisolated struct UserUnixTaskCodexTerminalRunner: CodexTerminalRunning {
         return CodexTerminalScript.state(forInstalledText: String(decoding: data.prefix(4096), as: UTF8.self))
     }
 
-    func run(timeout: TimeInterval) async throws(CodexTerminalError) -> Data {
+    func run(timeout: TimeInterval) async -> CodexTerminalRun {
         guard let url = Self.scriptURL, FileManager.default.fileExists(atPath: url.path) else {
-            throw .scriptMissing
+            return CodexTerminalRun(result: .failure(.scriptMissing))
         }
         let task: NSUserUnixTask
         do {
             task = try NSUserUnixTask(url: url)
         } catch {
-            throw .launchFailed
+            return CodexTerminalRun(result: .failure(.launchFailed))
         }
 
         let output = Pipe()
@@ -54,7 +61,7 @@ nonisolated struct UserUnixTaskCodexTerminalRunner: CodexTerminalRunning {
         task.standardError = errors.fileHandleForWriting
 
         let gate = CodexTerminalOnceGate()
-        let result: Result<Data, CodexTerminalError> = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             task.execute(withArguments: nil) { error in
                 // The child has exited: drain what is still in the pipes, then decide.
                 for (pipe, buffer) in [(output, stdoutBuffer), (errors, stderrBuffer)] {
@@ -63,19 +70,18 @@ nonisolated struct UserUnixTaskCodexTerminalRunner: CodexTerminalRunning {
                     buffer.append(pipe.fileHandleForReading.readDataToEndOfFile())
                 }
                 guard gate.claim() else { return }
-                continuation.resume(returning: Self.classify(
-                    error: error,
-                    stdout: stdoutBuffer.data,
-                    stderr: stderrBuffer.data
+                let stderr = stderrBuffer.data
+                continuation.resume(returning: CodexTerminalRun(
+                    result: Self.classify(error: error, stdout: stdoutBuffer.data, stderr: stderr),
+                    readAt: CodexTerminalScript.readAt(inErrorOutput: stderr)
                 ))
             }
             // NSUserUnixTask cannot be cancelled: on timeout the result is abandoned.
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 guard gate.claim() else { return }
-                continuation.resume(returning: .failure(.timedOut))
+                continuation.resume(returning: CodexTerminalRun(result: .failure(.timedOut)))
             }
         }
-        return try result.get()
     }
 
     /// A clean exit hands stdout to the parser. Otherwise a readable reply still wins; then the
@@ -83,9 +89,9 @@ nonisolated struct UserUnixTaskCodexTerminalRunner: CodexTerminalRunning {
     static func classify(error: (any Error)?, stdout: Data, stderr: Data) -> Result<Data, CodexTerminalError> {
         if error == nil { return .success(stdout) }
         if (try? CodexTerminalReport.parse(stdout)) != nil { return .success(stdout) }
-        if String(decoding: stderr, as: UTF8.self).contains(CodexTerminalScript.codexNotFoundMarker) {
-            return .failure(.codexNotFound)
-        }
+        let text = String(decoding: stderr, as: UTF8.self)
+        if text.contains(CodexTerminalScript.codexNotFoundMarker) { return .failure(.codexNotFound) }
+        if text.contains(CodexTerminalScript.codexCannotStartMarker) { return .failure(.codexCannotStart) }
         let nsError = error! as NSError
         if nsError.domain == NSPOSIXErrorDomain || nsError.domain == "NSUserScriptTaskErrorDomain" {
             return .failure(.codexFailed(exit: Int32(truncatingIfNeeded: nsError.code)))

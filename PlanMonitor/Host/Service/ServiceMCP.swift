@@ -1,7 +1,8 @@
 import Foundation
 
 /// MCP over Streamable HTTP, JSON responses only (spec 2025-06-18; plan §5). The tools answer
-/// instantly from data already in memory, so no SSE stream and no session id are needed.
+/// instantly from data already in memory — `refresh`, the only one that starts a fetch, within
+/// 8 seconds — so no SSE stream and no session id are needed.
 nonisolated struct ServiceMCP: Sendable {
     static let supportedVersions = ["2025-06-18", "2025-03-26"]
     static let latestVersion = "2025-06-18"
@@ -10,6 +11,7 @@ nonisolated struct ServiceMCP: Sendable {
 
     let appVersion: String
     let data: ServiceDataSource
+    var refresh: ServiceRefreshAction?
 
     func handle(_ request: ServiceHTTPRequest) async -> ServiceHTTPResponse {
         guard let message = ServiceJSON.parse(request.body) else {
@@ -83,7 +85,8 @@ nonisolated struct ServiceMCP: Sendable {
     Per provider avail: now = % usable now (tightest window, 'bind'), free = seconds until it resets, slack = % projected unused at reset (negative = runs out early). \
     get_sub_usage's rank (keys in rankKeys) orders sub_based providers best-first; get_payg_usage's paid (keys in paidKeys) lists balances richest-first. \
     Pick rank[0]; if its now is too low take the next; if all are 0 wait 'free' or use a payg_based provider. \
-    Figures are as fresh as each provider's 'updated'; projections assume steady use.
+    Figures are as fresh as each provider's 'updated'; projections assume steady use. \
+    They are read automatically every few minutes; refresh reads new ones now, for when 'updated' is too old.
     """
 
     // MARK: tools
@@ -145,6 +148,20 @@ nonisolated struct ServiceMCP: Sendable {
                     ("additionalProperties", .bool(false)),
                 ])),
             ]),
+            .object([
+                ("name", .string("refresh")),
+                ("description", .string("Reads new figures now from the providers themselves: every enabled provider, or the one in 'provider'. Use it only when 'updated' is too old. Takes up to 8 seconds and returns no figures: call get_pace or get_usage next. Answers {done, pending, failed, recent}: done = new figures are in; pending = still being read, it carries on by itself (look again in a few seconds); failed = {provider:code}, no new figures; recent = refreshed less than a minute ago, nothing started.")),
+                ("inputSchema", .object([
+                    ("type", .string("object")),
+                    ("properties", .object([
+                        ("provider", .object([
+                            ("type", .string("string")),
+                            ("enum", .array(ProviderID.allServiceIDs.map(ServiceJSON.string))),
+                        ])),
+                    ])),
+                    ("additionalProperties", .bool(false)),
+                ])),
+            ]),
         ]))])
     }
 
@@ -175,9 +192,28 @@ nonisolated struct ServiceMCP: Sendable {
                 }))
             }
             return Self.result(id: id, Self.toolText(.object(groups)))
+        case "refresh":
+            return await refreshed(id: id, arguments: arguments)
         default:
             return Self.error(id: id, code: -32602, message: "Unknown tool")
         }
+    }
+
+    /// Every enabled provider, or one; an unknown or disabled one is refused as `get_usage` does.
+    private func refreshed(id: ServiceJSON, arguments: ServiceJSON?) async -> ServiceJSON {
+        guard let refresh else {
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.error("unavailable"), isError: true))
+        }
+        guard let provider = arguments?["provider"] else {
+            return Self.result(id: id, Self.toolText(await refresh(nil).json))
+        }
+        guard let providerID = provider.stringValue else {
+            return Self.error(id: id, code: -32602, message: "'provider' must be a string")
+        }
+        if case .failure(let code) = ServiceRouter.lookup(providerID, in: await data()) {
+            return Self.result(id: id, Self.toolText(ServiceSnapshot.error(code.rawValue), isError: true))
+        }
+        return Self.result(id: id, Self.toolText(await refresh(providerID).json))
     }
 
     /// One billing kind's figures, or both (`nil`, `get_usage`); a provider of the other kind is

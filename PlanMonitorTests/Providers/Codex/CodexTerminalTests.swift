@@ -22,10 +22,20 @@ nonisolated final class FakeCodexTerminalRunner: CodexTerminalRunning, @unchecke
     private var _state: CodexTerminalScriptState
     private var _result: Result<Data, CodexTerminalError>
     private var _runs = 0
+    /// Answers run by run (1 is the first), for the tests that care which run brings what.
+    private let answer: (@Sendable (Int) -> CodexTerminalRun)?
+    private let delay: Duration?
 
-    init(state: CodexTerminalScriptState = .installed, result: Result<Data, CodexTerminalError> = .success(CodexTerminalFixtures.reply)) {
+    init(
+        state: CodexTerminalScriptState = .installed,
+        result: Result<Data, CodexTerminalError> = .success(CodexTerminalFixtures.reply),
+        delay: Duration? = nil,
+        answer: (@Sendable (Int) -> CodexTerminalRun)? = nil
+    ) {
         _state = state
         _result = result
+        self.delay = delay
+        self.answer = answer
     }
 
     var runs: Int { lock.withLock { _runs } }
@@ -39,12 +49,13 @@ nonisolated final class FakeCodexTerminalRunner: CodexTerminalRunning, @unchecke
 
     func scriptState() -> CodexTerminalScriptState { lock.withLock { _state } }
 
-    func run(timeout: TimeInterval) async throws(CodexTerminalError) -> Data {
-        let result = lock.withLock { () -> Result<Data, CodexTerminalError> in
+    func run(timeout: TimeInterval) async -> CodexTerminalRun {
+        let (run, result) = lock.withLock { () -> (Int, Result<Data, CodexTerminalError>) in
             _runs += 1
-            return _result
+            return (_runs, _result)
         }
-        return try result.get()
+        if let delay { try? await Task.sleep(for: delay) }
+        return answer?(run) ?? CodexTerminalRun(result: result)
     }
 }
 
@@ -120,8 +131,8 @@ struct CodexTerminalScriptTests {
         #expect(script.contains(#"while [ "$n" -lt 75 ]; do"#))
         #expect(script.contains(#"BROWSER="$WORK/open""#))
         #expect(script.contains(#""$WORK/xdg-open""#))
-        #expect(script.contains("echo \(CodexTerminalScript.codexNotFoundMarker) >&2; exit 127"))
-        #expect(script.contains(#""$HOME/.local/bin/codex""#))
+        #expect(script.contains("save 127 \(CodexTerminalScript.codexNotFoundMarker)"))
+        #expect(script.contains(#"COMMON="$HOME/.local/bin:"#))
         #expect(script.contains("PlanMonitor-codex"))
         #expect(!script.contains("PlanMonitor-agy"))
         #expect(script.contains("printf '%s\\n' \\\n"))

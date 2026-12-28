@@ -13,6 +13,7 @@ actor OpenCodePollingService {
     private var pollingTask: Task<Void, Never>?
     private var interval: TimeInterval = 300
     private var inFlight = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var consecutiveFailures = 0
     private var cycleGeneration = 0
     private var onUpdate: (@Sendable (OpenCodePollOutcome) -> Void)?
@@ -75,7 +76,12 @@ actor OpenCodePollingService {
 
     /// The manual Refresh: fetch now, then owe the automatic poll a full delay.
     func refreshNow() async {
-        await poll()
+        if inFlight {
+            // An automatic poll is already reading: its figures are the new ones, so wait for them.
+            await untilIdle()
+        } else {
+            await poll()
+        }
         restartCycle()
     }
 
@@ -84,7 +90,7 @@ actor OpenCodePollingService {
     private func poll() async {
         guard !inFlight else { return }          // dedupe manual against scheduled
         inFlight = true
-        defer { inFlight = false }
+        defer { becomeIdle() }
 
         // Concurrent, and each result separate: one endpoint failing must not blank the other.
         async let balanceResult = attempt { try await self.apiClient.fetchBalance() }
@@ -112,6 +118,20 @@ actor OpenCodePollingService {
         } catch {
             return .failure(.network(error.localizedDescription))
         }
+    }
+
+    /// Returns once no poll is in flight.
+    private func untilIdle() async {
+        while inFlight {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    private func becomeIdle() {
+        inFlight = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     // MARK: - Interruptible sleep

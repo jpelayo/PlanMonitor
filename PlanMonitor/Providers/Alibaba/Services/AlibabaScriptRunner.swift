@@ -1,16 +1,23 @@
 import Foundation
 
+/// What one run gave, and when the script says its figures were read (`nil`: an older script, or a
+/// run that never got that far).
+nonisolated struct AlibabaScriptRun: Sendable {
+    var result: Result<Data, AlibabaRunError>
+    var readAt: Date?
+}
+
 /// Runs the helper script and returns what it printed. A protocol so tests and the isolated test
 /// host never run anything on the machine.
 nonisolated protocol AlibabaScriptRunning: Sendable {
     func scriptState() -> AlibabaScriptState
-    func run(timeout: TimeInterval) async throws(AlibabaRunError) -> Data
+    func run(timeout: TimeInterval) async -> AlibabaScriptRun
 }
 
 /// Under the test host and UI tests: nothing is installed, nothing is ever run.
 nonisolated struct NullAlibabaScriptRunner: AlibabaScriptRunning {
     func scriptState() -> AlibabaScriptState { .notInstalled }
-    func run(timeout: TimeInterval) async throws(AlibabaRunError) -> Data { throw .scriptMissing }
+    func run(timeout: TimeInterval) async -> AlibabaScriptRun { AlibabaScriptRun(result: .failure(.scriptMissing)) }
 }
 
 /// The real runner: `NSUserUnixTask` on the script in the app's Application Scripts folder — the
@@ -34,15 +41,15 @@ nonisolated struct UserUnixTaskAlibabaRunner: AlibabaScriptRunning {
         return AlibabaScript.state(forInstalledText: String(decoding: data.prefix(4096), as: UTF8.self))
     }
 
-    func run(timeout: TimeInterval) async throws(AlibabaRunError) -> Data {
+    func run(timeout: TimeInterval) async -> AlibabaScriptRun {
         guard let url = Self.scriptURL, FileManager.default.fileExists(atPath: url.path) else {
-            throw .scriptMissing
+            return AlibabaScriptRun(result: .failure(.scriptMissing))
         }
         let task: NSUserUnixTask
         do {
             task = try NSUserUnixTask(url: url)
         } catch {
-            throw .launchFailed
+            return AlibabaScriptRun(result: .failure(.launchFailed))
         }
 
         let output = Pipe()
@@ -55,7 +62,7 @@ nonisolated struct UserUnixTaskAlibabaRunner: AlibabaScriptRunning {
         task.standardError = errors.fileHandleForWriting
 
         let gate = AlibabaOnceGate()
-        let result: Result<Data, AlibabaRunError> = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             task.execute(withArguments: nil) { error in
                 // The child has exited: drain what is still in the pipes, then decide.
                 for (pipe, buffer) in [(output, stdoutBuffer), (errors, stderrBuffer)] {
@@ -64,19 +71,18 @@ nonisolated struct UserUnixTaskAlibabaRunner: AlibabaScriptRunning {
                     buffer.append(pipe.fileHandleForReading.readDataToEndOfFile())
                 }
                 guard gate.claim() else { return }
-                continuation.resume(returning: Self.classify(
-                    error: error,
-                    stdout: stdoutBuffer.data,
-                    stderr: stderrBuffer.data
+                let stderr = stderrBuffer.data
+                continuation.resume(returning: AlibabaScriptRun(
+                    result: Self.classify(error: error, stdout: stdoutBuffer.data, stderr: stderr),
+                    readAt: AlibabaScript.readAt(inErrorOutput: stderr)
                 ))
             }
             // NSUserUnixTask cannot be cancelled: on timeout the result is abandoned.
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 guard gate.claim() else { return }
-                continuation.resume(returning: .failure(.timedOut))
+                continuation.resume(returning: AlibabaScriptRun(result: .failure(.timedOut)))
             }
         }
-        return try result.get()
     }
 
     /// A clean exit hands stdout to the parser. Otherwise: a usage reply on stdout still wins; then

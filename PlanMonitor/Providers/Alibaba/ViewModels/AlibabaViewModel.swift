@@ -19,6 +19,8 @@ final class AlibabaViewModel {
     private(set) var isLoading = false
     private(set) var isDemoMode = false
     private(set) var nextRefreshAt: Date?
+    /// What the last manual Refresh brought, for the Service's `refresh`; `nil` while one runs.
+    @ObservationIgnored private(set) var refreshOutcome: ManualRefreshOutcome?
     /// The setup window's "Test now" / install result line.
     private(set) var setupMessage: String?
 
@@ -114,9 +116,10 @@ final class AlibabaViewModel {
         guard !isDemoMode, !isLoading else { return }
         AppRuntimeState.recordBreadcrumb("provider-alibaba-manual-refresh")
         isLoading = true
+        refreshOutcome = nil
         scriptState = runner.scriptState()
         await installCallbacksIfNeeded()
-        await pollingService.refreshNow()
+        refreshOutcome = await pollingService.refreshNow()
         isLoading = false
     }
 

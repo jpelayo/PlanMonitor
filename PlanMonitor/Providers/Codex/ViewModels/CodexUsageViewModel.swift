@@ -33,6 +33,8 @@ final class CodexUsageViewModel {
     private(set) var usageSource: CodexUsageSource = .web
     /// The terminal setup window's "Test now" / install result line.
     private(set) var terminalSetupMessage: String?
+    /// What the last manual Refresh brought, for the Service's `refresh`; `nil` while one runs.
+    @ObservationIgnored private(set) var refreshOutcome: ManualRefreshOutcome?
     private var webPaused = false
     private var webNextRefreshAt: Date?
     private var terminalNextRefreshAt: Date?
@@ -333,20 +335,25 @@ final class CodexUsageViewModel {
         guard isConnected || terminalScriptState != .notInstalled, !isDemoMode, !isLoading else { return }
         AppRuntimeState.recordBreadcrumb("provider-codex-manual-refresh")
         isLoading = true
+        refreshOutcome = nil
+        var outcome: ManualRefreshOutcome?
         if terminalScriptState != .notInstalled {
             terminalScriptState = terminalRunner.scriptState()
             await installTerminalCallbacksIfNeeded()
-            await terminalPollingService.refreshNow()
+            outcome = await terminalPollingService.refreshNow()
             // The callbacks land on the main actor after the run; let them before deciding.
             await Task.yield()
         }
         if authState.isAuthenticated, !terminalHealthy {
+            // The web is the backup: what it reads from here on decides, not the terminal's failure.
+            outcome = .new(from: Date())
             await pollingService.fetchUsage(forceMetadataRefresh: true)
             // The manual fetch just did this cycle's work, so restart the pending sleep: the next
             // automatic poll is a full interval away and the footer countdown says so.
             await pollingService.restartCycle()
         }
         await refreshCodexStatus(force: true)
+        refreshOutcome = outcome
         isLoading = false
     }
 

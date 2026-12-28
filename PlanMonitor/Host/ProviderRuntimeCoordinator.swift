@@ -97,6 +97,11 @@ final class ProviderRuntimeCoordinator {
         await runtimes[provider]?.refresh()
     }
 
+    // What the Service's refresher needs to know about a provider's refresh.
+    func isRefreshing(_ provider: ProviderID) -> Bool { runtimes[provider]?.isLoading ?? false }
+    func isDemo(_ provider: ProviderID) -> Bool { runtimes[provider]?.isDemoMode ?? false }
+    func refreshOutcome(_ provider: ProviderID) -> ManualRefreshOutcome? { runtimes[provider]?.refreshOutcome }
+
     func handleMemoryPressure(_ level: AppMemoryPressureLevel) async {
         let active = ProviderID.allCases.filter { activeProviders.contains($0) }
         await withTaskGroup(of: Void.self) { group in

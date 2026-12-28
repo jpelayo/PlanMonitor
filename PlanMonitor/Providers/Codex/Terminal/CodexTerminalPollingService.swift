@@ -11,12 +11,19 @@ actor CodexTerminalPollingService {
     /// the moment.
     static let collectDelay: TimeInterval = 4
 
+    /// When the second run still brings old figures (codex was slower than `collectDelay`), run again
+    /// this far apart, at most `maxRetries` times.
+    static let retryDelay: TimeInterval = 2
+    static let maxRetries = 3
+
     private let runner: any CodexTerminalRunning
     private let collectDelay: TimeInterval
+    private let retryDelay: TimeInterval
 
     private var pollingTask: Task<Void, Never>?
     private var interval: TimeInterval = 300
     private var inFlight = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var consecutiveFailures = 0
     private var cycleGeneration = 0
     private var onUpdate: (@Sendable (CodexUsageData) -> Void)?
@@ -26,9 +33,14 @@ actor CodexTerminalPollingService {
         didSet { onSchedule?(nextFireAt) }
     }
 
-    init(runner: any CodexTerminalRunning, collectDelay: TimeInterval = CodexTerminalPollingService.collectDelay) {
+    init(
+        runner: any CodexTerminalRunning,
+        collectDelay: TimeInterval = CodexTerminalPollingService.collectDelay,
+        retryDelay: TimeInterval = CodexTerminalPollingService.retryDelay
+    ) {
         self.runner = runner
         self.collectDelay = collectDelay
+        self.retryDelay = retryDelay
     }
 
     var isRunning: Bool { pollingTask != nil }
@@ -61,7 +73,7 @@ actor CodexTerminalPollingService {
         pollingTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await self.poll()
+                await self.scheduledPoll()
                 await self.sleepUntilNextCycle()
             }
         }
@@ -73,16 +85,34 @@ actor CodexTerminalPollingService {
         nextFireAt = nil
     }
 
-    /// The manual Refresh: run now; when the script did run, run it again `collectDelay` later to
-    /// pick up what its background codex just read; then owe the automatic poll a full delay.
-    func refreshNow() async {
-        if let first = await poll(), Self.wantsCollect(after: first) {
-            if collectDelay > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(collectDelay * 1_000_000_000))
+    /// The manual Refresh. The script answers with its previous run's figures and reads new ones in
+    /// the background, so: run it; unless those figures are already new (after 30 idle minutes it
+    /// waits for codex itself), run it again `collectDelay` later; and while the script says they are
+    /// still old, a few times more. Then owe the automatic poll a full delay. Waits for a poll
+    /// already running instead of giving up. A setup state or a timeout gets no second run —
+    /// nothing new is coming. A script too old to say when it read its figures gets just the two runs.
+    @discardableResult
+    func refreshNow() async -> ManualRefreshOutcome {
+        await untilIdle()
+        let start = Date()
+        var cycle = await poll()
+        if Self.wantsCollect(after: cycle.result), !cycle.isNew(since: start) {
+            await pause(collectDelay)
+            cycle = await poll()
+            var retries = 0
+            while cycle.isOld(since: start), Self.wantsCollect(after: cycle.result), retries < Self.maxRetries {
+                await pause(retryDelay)
+                cycle = await poll()
+                retries += 1
             }
-            await poll()
         }
         restartCycle()
+        return cycle.outcome(since: start)
+    }
+
+    private func pause(_ delay: TimeInterval) async {
+        guard delay > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
     }
 
     /// A setup state or a timeout gets no second run — nothing new is coming.
@@ -95,25 +125,54 @@ actor CodexTerminalPollingService {
 
     // MARK: - Cycle
 
-    /// What the run gave, or `nil` when another run was already in flight.
+    private struct Cycle {
+        var result: Result<CodexUsageData, CodexTerminalError>
+        /// When the script says these figures were read; `nil` when it does not say.
+        var readAt: Date?
+        /// Taken before the figures are handed on, so the view model's update time is never earlier.
+        var finishedAt: Date
+
+        func isNew(since start: Date) -> Bool { readAt.map { $0 > start } ?? false }
+        func isOld(since start: Date) -> Bool { readAt.map { $0 <= start } ?? false }
+
+        func outcome(since start: Date) -> ManualRefreshOutcome {
+            if case .failure = result, !CodexTerminalPollingService.wantsCollect(after: result) { return .failed }
+            if isOld(since: start) { return .old }
+            if case .success = result { return .new(from: finishedAt) }
+            return .failed
+        }
+    }
+
+    /// The automatic poll: skipped while a manual Refresh is running the script.
+    private func scheduledPoll() async {
+        guard !inFlight else { return }
+        await poll()
+    }
+
+    /// One run of the script, after any run already in flight.
     @discardableResult
-    private func poll() async -> Result<CodexUsageData, CodexTerminalError>? {
-        guard !inFlight else { return nil }
+    private func poll() async -> Cycle {
+        while inFlight {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
         inFlight = true
-        defer { inFlight = false }
+        defer { becomeIdle() }
 
         let result: Result<CodexUsageData, CodexTerminalError>
+        var readAt: Date?
         if runner.scriptState() == .notInstalled {
             result = .failure(.scriptMissing)
         } else {
+            let run = await runner.run(timeout: Self.runTimeout)
+            readAt = run.readAt
             do {
-                let data = try await runner.run(timeout: Self.runTimeout)
-                result = .success(try CodexTerminalReport.parse(data))
+                result = .success(try CodexTerminalReport.parse(try run.result.get()))
             } catch {
                 result = .failure(error)
             }
         }
 
+        let finishedAt = Date()
         switch result {
         case .success(let usage):
             consecutiveFailures = 0
@@ -124,7 +183,21 @@ actor CodexTerminalPollingService {
             }
             onError?(error)
         }
-        return result
+        return Cycle(result: result, readAt: readAt, finishedAt: finishedAt)
+    }
+
+    /// Returns once no run is in flight.
+    private func untilIdle() async {
+        while inFlight {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    private func becomeIdle() {
+        inFlight = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     // MARK: - Interruptible sleep

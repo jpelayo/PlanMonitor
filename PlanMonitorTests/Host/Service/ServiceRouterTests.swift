@@ -150,7 +150,8 @@ struct ServiceRouterTests {
     @Test func toolsAreListed() async {
         let tools = body(await mcp(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))?["result"]?["tools"]
         guard case .array(let list) = tools else { Issue.record("no tools"); return }
-        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_sub_usage", "get_payg_usage", "list_providers"])
+        #expect(list.compactMap { $0["name"]?.stringValue } == ["get_usage", "get_pace", "get_sub_usage", "get_payg_usage", "list_providers", "refresh"])
+        #expect(list[5]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allServiceIDs.map(ServiceJSON.string)))
         #expect(list[0]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.allServiceIDs.map(ServiceJSON.string)))
         #expect(ProviderID.allServiceIDs.contains("opencodego") && ProviderID.allServiceIDs.contains("opencode"))
         #expect(list[2]["inputSchema"]?["properties"]?["provider"]?["enum"] == .array(ProviderID.ids(.sub).map(ServiceJSON.string)))
@@ -187,6 +188,31 @@ struct ServiceRouterTests {
         guard case .array(let content) = body(response)?["result"]?["content"],
               let text = content.first?["text"]?.stringValue else { return nil }
         return ServiceJSON.parse(Data(text.utf8))
+    }
+
+    @Test func refreshTakesAllOrOneAndRefusesAsGetUsageDoes() async {
+        let router = ServiceRouter(
+            endpoint: .mcp, token: Self.token, appVersion: "1",
+            refresh: { id in ServiceRefreshReply(done: [id ?? "all"], failed: [.init(id: "grok", code: "signedOut")]) },
+            data: { Self.dataset }
+        )
+        func call(_ arguments: String) async -> ServiceHTTPResponse {
+            await router.respond(to: request("POST", "/mcp", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"refresh","arguments":\#(arguments)}}"#))
+        }
+        #expect(toolText(await call("{}"))?["done"] == .array([.string("all")]))
+        #expect(toolText(await call("{}"))?["failed"]?["grok"] == .string("signedOut"))
+        #expect(toolText(await call(#"{"provider":"claude"}"#))?["done"] == .array([.string("claude")]))
+        let disabled = await call(#"{"provider":"grok"}"#)
+        #expect(body(disabled)?["result"]?["isError"] == .bool(true))
+        #expect(toolText(disabled)?["error"] == .string("disabled"))
+        #expect(toolText(await call(#"{"provider":"nope"}"#))?["error"] == .string("unknown"))
+        #expect(body(await call(#"{"provider":7}"#))?["error"]?["code"] == .int(-32602))
+    }
+
+    /// The status port reads; it never starts anything.
+    @Test func theStatusPortHasNoRefresh() async {
+        #expect(await router(.rpc).respond(to: request("GET", "/v1/status/refresh")).status == 404)
+        #expect(await router(.rpc).respond(to: request("POST", "/v1/status/refresh")).status == 405)
     }
 
     @Test func subUsageAnswersAllOrOne() async {

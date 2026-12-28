@@ -40,10 +40,20 @@ nonisolated final class FakeAlibabaRunner: AlibabaScriptRunning, @unchecked Send
     private var _state: AlibabaScriptState
     private var _result: Result<Data, AlibabaRunError>
     private var _runs = 0
+    /// Answers run by run (1 is the first), for the tests that care which run brings what.
+    private let answer: (@Sendable (Int) -> AlibabaScriptRun)?
+    private let delay: Duration?
 
-    init(state: AlibabaScriptState = .installed, result: Result<Data, AlibabaRunError> = .success(AlibabaFixtures.reply)) {
+    init(
+        state: AlibabaScriptState = .installed,
+        result: Result<Data, AlibabaRunError> = .success(AlibabaFixtures.reply),
+        delay: Duration? = nil,
+        answer: (@Sendable (Int) -> AlibabaScriptRun)? = nil
+    ) {
         _state = state
         _result = result
+        self.delay = delay
+        self.answer = answer
     }
 
     var runs: Int { lock.withLock { _runs } }
@@ -57,11 +67,12 @@ nonisolated final class FakeAlibabaRunner: AlibabaScriptRunning, @unchecked Send
 
     func scriptState() -> AlibabaScriptState { lock.withLock { _state } }
 
-    func run(timeout: TimeInterval) async throws(AlibabaRunError) -> Data {
-        let result = lock.withLock { () -> Result<Data, AlibabaRunError> in
+    func run(timeout: TimeInterval) async -> AlibabaScriptRun {
+        let (run, result) = lock.withLock { () -> (Int, Result<Data, AlibabaRunError>) in
             _runs += 1
-            return _result
+            return (_runs, _result)
         }
-        return try result.get()
+        if let delay { try? await Task.sleep(for: delay) }
+        return answer?(run) ?? AlibabaScriptRun(result: result)
     }
 }
